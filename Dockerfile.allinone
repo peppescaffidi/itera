@@ -1,0 +1,57 @@
+# Stage 1: Build Next.js standalone frontend natively on build host (same-origin relative API URLs)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci || npm install
+COPY frontend/ .
+ARG NEXT_PUBLIC_API_URL=""
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+# Stage 2: Install backend Python dependencies into /opt/venv
+FROM python:3.12-slim-bookworm AS backend-deps
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+COPY backend/pyproject.toml ./
+RUN uv venv /opt/venv && \
+    VIRTUAL_ENV=/opt/venv uv pip install --no-cache .
+
+# Stage 3: Minimal all-in-one runtime (Python + Node 22 + nginx)
+FROM python:3.12-slim-bookworm AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends nginx curl && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=backend-deps /opt/venv /opt/venv
+
+WORKDIR /app/backend
+COPY backend/ /app/backend/
+
+WORKDIR /app/frontend
+COPY --from=frontend-builder /app/public /app/frontend/public
+COPY --from=frontend-builder /app/.next/standalone /app/frontend/
+COPY --from=frontend-builder /app/.next/static /app/frontend/.next/static
+
+COPY docker/nginx.conf /etc/nginx/nginx.conf
+COPY docker/allinone-entrypoint.sh /usr/local/bin/allinone-entrypoint.sh
+RUN chmod +x /usr/local/bin/allinone-entrypoint.sh && \
+    mkdir -p /data /data/wiki
+
+WORKDIR /app
+VOLUME ["/data"]
+EXPOSE 3000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:3000/health || exit 1
+
+ENTRYPOINT ["/usr/local/bin/allinone-entrypoint.sh"]

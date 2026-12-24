@@ -1,0 +1,79 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-itera}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-itera_local_password}
+      POSTGRES_DB: ${POSTGRES_DB:-itera}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-itera} -d ${POSTGRES_DB:-itera}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-itera}:${POSTGRES_PASSWORD:-itera_local_password}@db:5432/${POSTGRES_DB:-itera}}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Rome}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-dev-local-secret-change-me-in-production}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_MODEL: ${AI_MODEL:-llama3.2}
+      AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:11434/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8000/api/v1/calendar/oauth/callback}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:8000/api/v1/integrations/spotify/oauth/callback}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+      WIKI_STORAGE_BACKEND: ${WIKI_STORAGE_BACKEND:-local}
+      WIKI_LOCAL_DIR: ${WIKI_LOCAL_DIR:-/app/data/wiki}
+      WIKI_GCS_BUCKET: ${WIKI_GCS_BUCKET:-}
+      WIKI_GCS_PREFIX: ${WIKI_GCS_PREFIX:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - itera_wiki:/app/data/wiki
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c 'DATABASE_URL="${MIGRATION_DATABASE_URL:-$DATABASE_URL}" alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ITERA_API_URL: ${ITERA_API_URL:-${NEXT_PUBLIC_API_URL:-http://localhost:8000}}
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  itera_wiki:
