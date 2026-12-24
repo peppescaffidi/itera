@@ -52,12 +52,14 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/itera-backend
           tags: |
-            type=semver,pattern={{version}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_call' || startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
+            type=semver,pattern={{version}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{version}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=raw,value=latest,enable=${{ inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v')) }}
+            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' && !startsWith(github.event.inputs.tag, 'v') }}
 
       - name: Build and push backend image
         uses: docker/build-push-action@v6
@@ -100,12 +102,14 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/itera-frontend
           tags: |
-            type=semver,pattern={{version}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_call' || startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
+            type=semver,pattern={{version}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{version}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=raw,value=latest,enable=${{ inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v')) }}
+            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' && !startsWith(github.event.inputs.tag, 'v') }}
 
       - name: Build and push frontend image
         uses: docker/build-push-action@v6
@@ -148,12 +152,14 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/itera
           tags: |
-            type=semver,pattern={{version}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag || '' }},enable=${{ github.event_name == 'workflow_call' }}
-            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_call' || startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
+            type=semver,pattern={{version}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag }},enable=${{ inputs.release_tag != '' }}
+            type=semver,pattern={{version}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.release_tag == '' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v') }}
+            type=raw,value=latest,enable=${{ inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.tag, 'v')) }}
+            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' && !startsWith(github.event.inputs.tag, 'v') }}
 
       - name: Build and push all-in-one image
         uses: docker/build-push-action@v6
