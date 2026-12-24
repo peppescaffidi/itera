@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.2](https://github.com/peppescaffidi/itera/compare/v1.1.1...v1.1.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **quick-add:** support multi-word project tags and contextual view d… ([2fc729b](https://github.com/peppescaffidi/itera/commit/2fc729b63b921e97200c351a707b2bfe81ee16b4))
+* **quick-add:** support multi-word project tags and contextual view defaults ([cec61bd](https://github.com/peppescaffidi/itera/commit/cec61bdf8f3e582fb353401ec9627470fd1fada0))
+
 ## [1.1.1](https://github.com/peppescaffidi/itera/compare/v1.1.0...v1.1.1) (2026-12-24)
 
 
