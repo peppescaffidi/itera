@@ -132,7 +132,9 @@ export function QuickAddBar({
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const remote = await api.parsePreview(trimmed, defaultContext);
+        const remote = defaultContext
+          ? await api.parsePreview(trimmed, defaultContext)
+          : await api.parsePreview(trimmed);
         if (!cancelled) {
           setPreview(remote);
         }

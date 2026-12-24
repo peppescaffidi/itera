@@ -62,6 +62,8 @@ vi.mock("@/lib/api", async () => {
       getPendingVisits: vi.fn(),
       getLocationSettings: vi.fn(),
       updateTask: vi.fn(),
+      parsePreview: vi.fn(),
+      quickAddTask: vi.fn(),
       askFocusAdvisor: vi.fn(),
     },
   };
