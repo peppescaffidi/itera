@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/peppescaffidi/itera/compare/v1.0.0...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* initial Itera Community Core release ([64ed5be](https://github.com/peppescaffidi/itera/commit/64ed5be652c4e1432c8fafc1e9d1edbc85adb2f4))
+
 ## 1.0.0 (2026-12-24)
 
 ### Features

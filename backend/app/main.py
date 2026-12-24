@@ -33,7 +33,7 @@ async def lifespan(_app: FastAPI):
         clear_active_session_manager()
 
 
-APP_VERSION = "1.0.0"  # x-release-please-version
+APP_VERSION = "1.1.0"  # x-release-please-version
 
 app = FastAPI(title="Itera API", version=APP_VERSION, lifespan=lifespan)
 
