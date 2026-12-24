@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/peppescaffidi/itera/compare/v1.1.0...v1.1.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ci:** evaluate inputs.release_tag instead of workflow_call in docker-publish ([67809a9](https://github.com/peppescaffidi/itera/commit/67809a9f433df17457023ca9619f5ad04c744408))
+
 ## [1.1.0](https://github.com/peppescaffidi/itera/compare/v1.0.0...v1.1.0) (2026-12-24)
 
 
