@@ -191,4 +191,70 @@ describe("QuickAddBar", () => {
 
     expect(await screen.findByText("Ogni lunedì")).toBeInTheDocument();
   });
+
+  it("keeps # autocomplete open after space for multi-word projects and forwards defaultContext", async () => {
+    const multiWordAreas = [
+      {
+        id: "a-lavoro",
+        name: "Lavoro",
+        slug: "lavoro",
+        color: "#6366f1",
+        sort_order: 1,
+        projects: [
+          {
+            id: "p-ai-gov",
+            name: "AI Governance",
+            area_id: "a-lavoro",
+            parent_id: null,
+            color: null,
+            is_archived: false,
+            subprojects: [],
+          },
+        ],
+      },
+    ];
+    vi.mocked(api.getAreas).mockResolvedValueOnce(multiWordAreas);
+    vi.mocked(api.quickAddTask).mockResolvedValueOnce({
+      task: {
+        id: "t-2",
+        title: "Task contestuale",
+        description: null,
+        status: "waiting_for",
+        priority: 4,
+        due_date: null,
+        due_time: null,
+        estimated_minutes: null,
+        area_id: null,
+        project_id: null,
+        area_name: null,
+        project_name: null,
+        postpone_count: 0,
+        completed_at: null,
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+      warnings: [],
+    });
+
+    renderWithQuery(
+      <QuickAddBar defaultContext={{ default_status: "waiting_for" }} />
+    );
+
+    const input = screen.getByPlaceholderText(/aggiungi attività/i);
+    await waitFor(() => {
+      expect(api.getAreas).toHaveBeenCalled();
+    });
+
+    fireEvent.change(input, { target: { value: "Implementare #AI Gov" } });
+    expect(await screen.findByText("#Lavoro/AI Governance")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Task contestuale" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(api.quickAddTask).toHaveBeenCalledWith("Task contestuale", {
+        default_status: "waiting_for",
+      });
+    });
+  });
 });

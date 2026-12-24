@@ -407,4 +407,46 @@ describe("TaskViewPage", () => {
     });
     expect(screen.getByTestId("mission-map-view")).toBeInTheDocument();
   });
+
+  it("passes project defaultContext from top QuickAddBar in project view", async () => {
+    vi.mocked(api.getTasks).mockResolvedValue([]);
+    vi.mocked(api.quickAddTask).mockResolvedValueOnce({
+      task: {
+        id: "t-proj",
+        title: "Nuova attività",
+        description: null,
+        status: "active",
+        priority: 4,
+        due_date: null,
+        due_time: null,
+        estimated_minutes: null,
+        area_id: "a-1",
+        project_id: "p-1",
+        area_name: "Home",
+        project_name: "AI Governance",
+        postpone_count: 0,
+        completed_at: null,
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+      warnings: [],
+    });
+
+    renderWithQuery(
+      <TaskViewPage
+        title="AI Governance"
+        queryParams={{ project_id: "p-1" }}
+      />
+    );
+
+    const input = screen.getByLabelText("Quick Add attività");
+    fireEvent.change(input, { target: { value: "Nuova attività" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(api.quickAddTask).toHaveBeenCalledWith("Nuova attività", {
+        default_project_id: "p-1",
+      });
+    });
+  });
 });

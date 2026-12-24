@@ -202,4 +202,50 @@ describe("fallbackParsePreview @luogo", () => {
     expect(res.place_id).toBeNull();
     expect(res.warnings).toContain("Luogo '@banca' non trovato");
   });
+
+  it("resolves unquoted multi-word project #AI Governance and applies defaultContext", () => {
+    const extendedAreas = [
+      ...areas,
+      {
+        id: "a-lavoro",
+        name: "Lavoro",
+        slug: "lavoro",
+        color: "#6366f1",
+        sort_order: 2,
+        projects: [
+          {
+            id: "p-ai-gov",
+            name: "AI Governance",
+            area_id: "a-lavoro",
+            parent_id: null,
+            color: null,
+            is_archived: false,
+            subprojects: [],
+          },
+        ],
+      },
+    ];
+
+    const r1 = fallbackParsePreview(
+      "Implementare la funzionalità X #AI Governance",
+      extendedAreas,
+      places
+    );
+    expect(r1.title).toBe("Implementare la funzionalità X");
+    expect(r1.project_id).toBe("p-ai-gov");
+    expect(r1.area_id).toBe("a-lavoro");
+    expect(r1.status).toBe("active");
+
+    const r2 = fallbackParsePreview("Nuovo task", extendedAreas, places, {
+      default_project_id: "p-ai-gov",
+    });
+    expect(r2.project_id).toBe("p-ai-gov");
+    expect(r2.area_id).toBe("a-lavoro");
+    expect(r2.status).toBe("active");
+
+    const r3 = fallbackParsePreview("In attesa risposta", extendedAreas, places, {
+      default_status: "waiting_for",
+    });
+    expect(r3.status).toBe("waiting_for");
+  });
 });

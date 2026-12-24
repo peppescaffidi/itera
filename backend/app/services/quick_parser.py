@@ -258,8 +258,90 @@ class QuickAddParser:
         self.places = list(places)
         self.reference_date = reference_date or datetime.now(ZoneInfo(settings.app_timezone)).date()
         self._areas_by_id = {area.id: area for area in areas}
+        self._projects_by_id = {project.id: project for project in projects}
+        self._hash_targets = self._build_hash_targets()
 
-    def parse(self, raw_text: str) -> ParsedTask:
+    def _build_hash_targets(
+        self,
+    ) -> list[tuple[re.Pattern[str], uuid.UUID | None, str | None, uuid.UUID | None, str | None]]:
+        """Build longest-first compiled patterns for known Area/Project/Subproject targets."""
+        raw_targets: list[
+            tuple[int, int, str, uuid.UUID | None, str | None, uuid.UUID | None, str | None]
+        ] = []
+
+        def _add(
+            key: str,
+            precedence: int,
+            area_id: uuid.UUID | None,
+            area_name: str | None,
+            project_id: uuid.UUID | None,
+            project_name: str | None,
+        ) -> None:
+            norm = _normalize_name(key)
+            if not norm:
+                return
+            raw_targets.append(
+                (len(norm), precedence, norm, area_id, area_name, project_id, project_name)
+            )
+
+        for project in self.projects:
+            area = self._areas_by_id.get(project.area_id)
+            area_name = area.name if area else None
+            if area is not None:
+                _add(f"{area.name}/{project.name}", 0, area.id, area.name, project.id, project.name)
+                _add(f"{area.slug}/{project.name}", 0, area.id, area.name, project.id, project.name)
+            if project.parent_id is not None:
+                parent = self._projects_by_id.get(project.parent_id)
+                if parent is not None:
+                    _add(
+                        f"{parent.name}/{project.name}",
+                        1,
+                        project.area_id,
+                        area_name,
+                        project.id,
+                        project.name,
+                    )
+
+        for area in self.areas:
+            _add(area.name, 2, area.id, area.name, None, None)
+            _add(area.slug, 2, area.id, area.name, None, None)
+
+        for project in self.projects:
+            area = self._areas_by_id.get(project.area_id)
+            _add(
+                project.name,
+                3,
+                project.area_id,
+                area.name if area else None,
+                project.id,
+                project.name,
+            )
+
+        raw_targets.sort(key=lambda item: (-item[0], item[1]))
+        seen: set[str] = set()
+        compiled: list[
+            tuple[re.Pattern[str], uuid.UUID | None, str | None, uuid.UUID | None, str | None]
+        ] = []
+        for _, _, norm, area_id, area_name, project_id, project_name in raw_targets:
+            if norm in seen:
+                continue
+            seen.add(norm)
+            parts = [re.escape(seg) for seg in norm.split(" ")]
+            pattern_str = r"[-_\s]+".join(parts) + r"(?=\s|$)"
+            compiled.append(
+                (re.compile(pattern_str, re.IGNORECASE), area_id, area_name, project_id, project_name)
+            )
+        return compiled
+
+    def parse(
+        self,
+        raw_text: str,
+        *,
+        default_area_id: uuid.UUID | None = None,
+        default_project_id: uuid.UUID | None = None,
+        default_status: str | None = None,
+        default_due_date: date | None = None,
+    ) -> ParsedTask:
         text = raw_text.strip()
         warnings: list[str] = []
 
@@ -269,17 +351,33 @@ class QuickAddParser:
         due_time, text = self._extract_time(text)
         recurrence_rule, text = self._extract_recurrence(text)
         due_date, text = self._extract_date(text)
-        area_id, area_name, project_id, project_name, text = self._extract_hash_target(
+        area_id, area_name, project_id, project_name, text, hash_attempted = self._extract_hash_target(
             text, warnings
         )
         place_id, place_name, place_monogram, place_area_id, text = self._extract_place_target(
             text, warnings
         )
 
-        if area_id is None and project_id is None and place_area_id is not None:
-            area_id = place_area_id
-            area = self._areas_by_id.get(place_area_id)
-            area_name = area.name if area else None
+        if area_id is None and project_id is None:
+            if place_area_id is not None:
+                area_id = place_area_id
+                area = self._areas_by_id.get(place_area_id)
+                area_name = area.name if area else None
+            elif not hash_attempted:
+                if default_project_id is not None and default_project_id in self._projects_by_id:
+                    proj = self._projects_by_id[default_project_id]
+                    project_id = proj.id
+                    project_name = proj.name
+                    area_id = proj.area_id
+                    area = self._areas_by_id.get(proj.area_id)
+                    area_name = area.name if area else None
+                elif default_area_id is not None and default_area_id in self._areas_by_id:
+                    area = self._areas_by_id[default_area_id]
+                    area_id = area.id
+                    area_name = area.name
+
+        if due_date is None and recurrence_rule is None and default_due_date is not None:
+            due_date = default_due_date
 
         if recurrence_rule is not None:
             if due_date is None:
@@ -299,6 +397,8 @@ class QuickAddParser:
 
         if status_override is not None:
             status = status_override
+        elif default_status is not None:
+            status = default_status
         elif (
             area_id is not None
             or project_id is not None
@@ -543,10 +643,24 @@ class QuickAddParser:
 
     def _extract_hash_target(
         self, text: str, warnings: list[str]
-    ) -> tuple[uuid.UUID | None, str | None, uuid.UUID | None, str | None, str]:
+    ) -> tuple[uuid.UUID | None, str | None, uuid.UUID | None, str | None, str, bool]:
+        hash_match = re.search(r"(?<!\S)#", text)
+        if not hash_match:
+            return None, None, None, None, text, False
+
+        hash_start = hash_match.start()
+        rest_start = hash_match.end()
+
+        # Longest-match against known areas/projects (supports unquoted multi-word names like #AI Governance)
+        for pattern, area_id, area_name, project_id, project_name in self._hash_targets:
+            target_match = pattern.match(text, rest_start)
+            if target_match:
+                cleaned_text = text[:hash_start] + text[target_match.end() :]
+                return area_id, area_name, project_id, project_name, cleaned_text, True
+
         match = _HASH_PATTERN.search(text)
         if not match:
-            return None, None, None, None, text
+            return None, None, None, None, text, False
 
         raw_token = match.group(1)
         cleaned_text = text[: match.start()] + text[match.end() :]
@@ -570,6 +684,7 @@ class QuickAddParser:
                             project.id,
                             project.name,
                             cleaned_text,
+                            True,
                         )
 
             # 2. Try Project/Subproject
@@ -584,19 +699,20 @@ class QuickAddParser:
                                 sub.id,
                                 sub.name,
                                 cleaned_text,
+                                True,
                             )
 
             warnings.append(
                 f"Progetto o area '#{raw_token}' non trovato: attività lasciata in Inbox"
             )
-            return None, None, None, None, cleaned_text
+            return None, None, None, None, cleaned_text, True
 
         target_norm = _normalize_name(raw_token)
 
         # Single token: match Area first, then Project
         matched_area = self._find_area(target_norm)
         if matched_area is not None:
-            return matched_area.id, matched_area.name, None, None, cleaned_text
+            return matched_area.id, matched_area.name, None, None, cleaned_text, True
 
         for project in self.projects:
             if _normalize_name(project.name) == target_norm:
@@ -607,10 +723,11 @@ class QuickAddParser:
                     project.id,
                     project.name,
                     cleaned_text,
+                    True,
                 )
 
         warnings.append(f"Progetto o area '#{raw_token}' non trovato: attività lasciata in Inbox")
-        return None, None, None, None, cleaned_text
+        return None, None, None, None, cleaned_text, True
 
     def _find_area(self, norm_name: str) -> AreaRef | None:
         for area in self.areas:

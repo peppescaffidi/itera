@@ -4,6 +4,7 @@ import type {
   PlaceOut,
   Priority,
   ProjectNode,
+  QuickAddContext,
   RecurrenceFrequency,
   RecurrenceRule,
   TaskStatus,
@@ -273,10 +274,44 @@ function findMatchingPlace(token: string, places: PlaceOut[]): PlaceOut | null {
   return null;
 }
 
+function normalizeHashName(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .toLowerCase()
+    .replace(/[-_]+/g, " ");
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findProjectById(
+  areas: AreaWithProjects[],
+  projectId: string
+): { area: AreaWithProjects; project: ProjectNode } | null {
+  const walk = (projects: ProjectNode[]): ProjectNode | null => {
+    for (const proj of projects) {
+      if (proj.id === projectId) return proj;
+      if (proj.subprojects?.length) {
+        const sub = walk(proj.subprojects);
+        if (sub) return sub;
+      }
+    }
+    return null;
+  };
+  for (const area of areas) {
+    const found = walk(area.projects || []);
+    if (found) return { area, project: found };
+  }
+  return null;
+}
+
 export function fallbackParsePreview(
   rawText: string,
   areas: AreaWithProjects[],
-  places: PlaceOut[] = []
+  places: PlaceOut[] = [],
+  defaultContext?: QuickAddContext
 ): ParsePreviewOut {
   let text = rawText.trim();
   let priority: Priority = 4;
@@ -284,6 +319,7 @@ export function fallbackParsePreview(
   let due_time: string | null = null;
   let estimated_minutes: number | null = null;
   let status: TaskStatus = "inbox";
+  let explicitStatus: TaskStatus | null = null;
   let area_id: string | null = null;
   let area_name: string | null = null;
   let project_id: string | null = null;
@@ -307,7 +343,8 @@ export function fallbackParsePreview(
   // Status: @attesa, @waiting, @someday, @forse
   text = text.replace(/(?:^|\s)@(attesa|waiting|someday|forse)(?=\s|$)/gi, (_, tag) => {
     const lower = tag.toLowerCase();
-    status = lower === "attesa" || lower === "waiting" ? "waiting_for" : "someday_maybe";
+    explicitStatus = lower === "attesa" || lower === "waiting" ? "waiting_for" : "someday_maybe";
+    status = explicitStatus;
     return " ";
   });
 
@@ -333,26 +370,79 @@ export function fallbackParsePreview(
     return " ";
   });
 
-  // Hashtag #Area or #Area/Project
+  // Hashtag #Area, #Area/Project, or unquoted multi-word #Project
   const options = flattenAreaProjectOptions(areas);
-  text = text.replace(/(?:^|\s)#([^\s]+)/g, (_, tag) => {
-    const lower = tag.toLowerCase();
-    const match = options.find(
-      (opt) =>
-        opt.insertText.slice(1).toLowerCase() === lower ||
-        (opt.projectName && opt.projectName.toLowerCase() === lower)
-    );
-    if (match) {
-      area_id = match.areaId;
-      area_name = match.areaName;
-      project_id = match.projectId;
-      project_name = match.projectName;
-      if (status === "inbox") status = "active";
-    } else if (options.length > 0) {
-      warnings.push(`Progetto o area "#${tag}" non trovato`);
+  const hashCandidates: Array<{ normKey: string; precedence: number; opt: AutocompleteOption }> = [];
+  for (const opt of options) {
+    hashCandidates.push({
+      normKey: normalizeHashName(opt.insertText.slice(1)),
+      precedence: opt.projectId ? 0 : 1,
+      opt,
+    });
+    if (opt.projectName) {
+      hashCandidates.push({
+        normKey: normalizeHashName(opt.projectName),
+        precedence: 2,
+        opt,
+      });
     }
-    return " ";
-  });
+  }
+  hashCandidates.sort((a, b) => b.normKey.length - a.normKey.length || a.precedence - b.precedence);
+
+  let hashAttempted = false;
+  const hashIdxMatch = text.match(/(?:^|\s)#/);
+  if (hashIdxMatch && hashIdxMatch.index !== undefined) {
+    hashAttempted = true;
+    const prefixSpace = hashIdxMatch[0].startsWith("#") ? 0 : 1;
+    const hashStart = hashIdxMatch.index + prefixSpace;
+    const afterHash = text.slice(hashStart + 1);
+
+    let matchedOpt: AutocompleteOption | null = null;
+    let matchedLen = 0;
+
+    for (const candidate of hashCandidates) {
+      if (!candidate.normKey) continue;
+      const pattern = new RegExp(
+        `^${candidate.normKey.split(" ").map(escapeRegex).join("[-_\\s]+")}(?=\\s|$)`,
+        "i"
+      );
+      const m = afterHash.match(pattern);
+      if (m) {
+        matchedOpt = candidate.opt;
+        matchedLen = m[0].length;
+        break;
+      }
+    }
+
+    if (matchedOpt) {
+      area_id = matchedOpt.areaId;
+      area_name = matchedOpt.areaName;
+      project_id = matchedOpt.projectId;
+      project_name = matchedOpt.projectName;
+      if (status === "inbox") status = "active";
+      text = `${text.slice(0, hashStart)} ${text.slice(hashStart + 1 + matchedLen)}`;
+    } else {
+      const tokenMatch = afterHash.match(/^((?:"[^"]+"|[^\s/]+)(?:\/(?:"[^"]+"|[^\s/]+))?)/);
+      const rawToken = tokenMatch ? tokenMatch[1] : "";
+      if (rawToken) {
+        const cleanedNorm = rawToken
+          .split("/")
+          .map(normalizeHashName)
+          .join("/");
+        const quotedMatch = hashCandidates.find((c) => c.normKey === cleanedNorm);
+        if (quotedMatch) {
+          area_id = quotedMatch.opt.areaId;
+          area_name = quotedMatch.opt.areaName;
+          project_id = quotedMatch.opt.projectId;
+          project_name = quotedMatch.opt.projectName;
+          if (status === "inbox") status = "active";
+        } else if (options.length > 0) {
+          warnings.push(`Progetto o area "#${rawToken}" non trovato`);
+        }
+        text = `${text.slice(0, hashStart)} ${text.slice(hashStart + 1 + rawToken.length)}`;
+      }
+    }
+  }
 
   // Place @slug or @"Place Name" (preserving reserved status tokens)
   let placeResolved = false;
@@ -378,7 +468,33 @@ export function fallbackParsePreview(
     return " ";
   });
 
-  if (due_date && status === "inbox") {
+  if (!area_id && !project_id && !hashAttempted && defaultContext) {
+    if (defaultContext.default_project_id) {
+      const found = findProjectById(areas, defaultContext.default_project_id);
+      if (found) {
+        area_id = found.area.id;
+        area_name = found.area.name;
+        project_id = found.project.id;
+        project_name = found.project.name;
+      } else {
+        project_id = defaultContext.default_project_id;
+      }
+    } else if (defaultContext.default_area_id) {
+      const area = areas.find((a) => a.id === defaultContext.default_area_id);
+      area_id = defaultContext.default_area_id;
+      area_name = area?.name ?? null;
+    }
+  }
+
+  if (!due_date && !recurrence_rule && defaultContext?.default_due_date) {
+    due_date = defaultContext.default_due_date;
+  }
+
+  if (explicitStatus) {
+    status = explicitStatus;
+  } else if (defaultContext?.default_status) {
+    status = defaultContext.default_status;
+  } else if (area_id || project_id || place_id || due_date || recurrence_rule) {
     status = "active";
   }
 

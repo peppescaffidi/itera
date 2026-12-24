@@ -121,10 +121,17 @@ export function useInvalidateGtd() {
   };
 }
 
+export type QuickAddVariables =
+  | string
+  | { text: string; context?: import("./types").QuickAddContext };
+
 export function useQuickAddTask() {
   const invalidate = useInvalidateGtd();
   return useMutation({
-    mutationFn: (rawText: string) => api.quickAddTask(rawText),
+    mutationFn: (vars: QuickAddVariables) =>
+      typeof vars === "string"
+        ? api.quickAddTask(vars)
+        : api.quickAddTask(vars.text, vars.context),
     onSuccess: () => invalidate(),
   });
 }

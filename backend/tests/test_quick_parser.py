@@ -814,3 +814,79 @@ def test_recurrence_end_limits_and_combinations(sample_refs):
     assert res_past.recurrence_rule.end_date == date(2026, 11, 1)
     assert res_past.status == "active"
     assert len(res_past.warnings) == 1
+
+
+def test_unquoted_multiword_project_longest_match(sample_refs):
+    ai_id = uuid.uuid4()
+    ai_gov_id = uuid.uuid4()
+    areas = [
+        *sample_refs["areas"],
+        AreaRef(id=ai_id, name="AI", slug="ai"),
+    ]
+    projects = [
+        *sample_refs["projects"],
+        ProjectRef(
+            id=ai_gov_id,
+            name="AI Governance",
+            area_id=sample_refs["lavoro_id"],
+            parent_id=None,
+        ),
+    ]
+    parser = QuickAddParser(
+        areas=areas,
+        projects=projects,
+        reference_date=date(2026, 12, 2),
+    )
+
+    # Unquoted multi-word project at end of text
+    res1 = parser.parse("Implementare la funzionalità X #AI Governance")
+    assert res1.title == "Implementare la funzionalità X"
+    assert res1.project_id == ai_gov_id
+    assert res1.project_name == "AI Governance"
+    assert res1.area_id == sample_refs["lavoro_id"]
+    assert res1.status == "active"
+    assert res1.warnings == []
+
+    # Unquoted Area/Project with spaces in the middle of the sentence
+    res2 = parser.parse("Implementare #Lavoro/AI Governance per il cliente")
+    assert res2.title == "Implementare per il cliente"
+    assert res2.project_id == ai_gov_id
+    assert res2.area_id == sample_refs["lavoro_id"]
+    assert res2.warnings == []
+
+
+def test_default_context_applied_and_overridden_by_tokens(sample_refs):
+    parser = QuickAddParser(
+        areas=sample_refs["areas"],
+        projects=sample_refs["projects"],
+        reference_date=date(2026, 12, 2),
+    )
+
+    # Default project sets project, area, and active status
+    res_proj = parser.parse("Scrivere test", default_project_id=sample_refs["regali_id"])
+    assert res_proj.project_id == sample_refs["regali_id"]
+    assert res_proj.area_id == sample_refs["home_id"]
+    assert res_proj.status == "active"
+
+    # Explicit #Area overrides default_project_id
+    res_override = parser.parse(
+        "Scrivere test #Studio", default_project_id=sample_refs["regali_id"]
+    )
+    assert res_override.area_id == sample_refs["studio_id"]
+    assert res_override.project_id is None
+
+    # Default status waiting_for / someday_maybe preserved even with #Project
+    res_wait = parser.parse("Risposta cliente #Lavoro", default_status="waiting_for")
+    assert res_wait.area_id == sample_refs["lavoro_id"]
+    assert res_wait.status == "waiting_for"
+
+    # Explicit @someday overrides default_status="waiting_for"
+    res_status_override = parser.parse(
+        "Valutare idea @someday", default_status="waiting_for"
+    )
+    assert res_status_override.status == "someday_maybe"
+
+    # Default due_date (Oggi view) sets due_date and active status
+    res_today = parser.parse("Chiamare Marco", default_due_date=date(2026, 12, 2))
+    assert res_today.due_date == date(2026, 12, 2)
+    assert res_today.status == "active"

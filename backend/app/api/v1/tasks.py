@@ -398,7 +398,13 @@ def parse_preview(payload: QuickAddRequest, db: Session = Depends(get_db)) -> Pa
     """Preview parsed tokens from quick-add input without saving."""
     parser = _build_parser(db, reference_date=payload.reference_date)
     try:
-        parsed = parser.parse(payload.text)
+        parsed = parser.parse(
+            payload.text,
+            default_area_id=payload.default_area_id,
+            default_project_id=payload.default_project_id,
+            default_status=payload.default_status,
+            default_due_date=payload.default_due_date,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -437,7 +443,13 @@ def quick_add_task(
     """Parse quick-add input and immediately create the task."""
     parser = _build_parser(db, reference_date=payload.reference_date)
     try:
-        parsed = parser.parse(payload.text)
+        parsed = parser.parse(
+            payload.text,
+            default_area_id=payload.default_area_id,
+            default_project_id=payload.default_project_id,
+            default_status=payload.default_status,
+            default_due_date=payload.default_due_date,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
