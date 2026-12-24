@@ -29,6 +29,7 @@ import type {
   ParsePreviewOut,
   PlaceOut,
   Priority,
+  QuickAddContext,
 } from "@/lib/types";
 import { useToast } from "./Providers";
 
@@ -40,6 +41,7 @@ interface QuickAddBarProps {
   placeholder?: string;
   onSuccess?: () => void;
   compact?: boolean;
+  defaultContext?: QuickAddContext;
 }
 
 const PRIORITY_STYLES: Record<Priority, string> = {
@@ -61,6 +63,7 @@ export function QuickAddBar({
   placeholder = "Aggiungi attività... (es. Comprare regalo #Home/Regali !!1 domani ~30m)",
   onSuccess,
   compact = false,
+  defaultContext,
 }: QuickAddBarProps) {
   const [rawText, setRawText] = useState("");
   const [preview, setPreview] = useState<ParsePreviewOut | null>(null);
@@ -124,12 +127,14 @@ export function QuickAddBar({
     }
 
     // Immediate local fallback so UI feels instant
-    setPreview(fallbackParsePreview(trimmed, areas, places));
+    setPreview(fallbackParsePreview(trimmed, areas, places, defaultContext));
 
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const remote = await api.parsePreview(trimmed);
+        const remote = defaultContext
+          ? await api.parsePreview(trimmed, defaultContext)
+          : await api.parsePreview(trimmed);
         if (!cancelled) {
           setPreview(remote);
         }
@@ -142,12 +147,12 @@ export function QuickAddBar({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [rawText, areas, places]);
+  }, [rawText, areas, places, defaultContext]);
 
   const updateTriggerContext = (value: string, cursorPos: number | null) => {
     const pos = cursorPos ?? value.length;
     const beforeCursor = value.slice(0, pos);
-    const hashMatch = beforeCursor.match(/(?:^|\s)(#[^\s]*)$/);
+    const hashMatch = beforeCursor.match(/(?:^|\s)(#[^#@~!\n]*)$/);
     if (hashMatch) {
       const token = hashMatch[1];
       setActiveTrigger({
@@ -238,7 +243,9 @@ export function QuickAddBar({
     if (!trimmed || quickAdd.isPending) return;
 
     try {
-      const res = await quickAdd.mutateAsync(trimmed);
+      const res = await quickAdd.mutateAsync(
+        defaultContext ? { text: trimmed, context: defaultContext } : trimmed
+      );
       setRawText("");
       setPreview(null);
       setActiveTrigger(null);

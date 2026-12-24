@@ -303,16 +303,22 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  parsePreview: (rawText: string): Promise<ParsePreviewOut> =>
+  parsePreview: (
+    rawText: string,
+    context?: import("./types").QuickAddContext
+  ): Promise<ParsePreviewOut> =>
     request<ParsePreviewOut>("/api/v1/tasks/parse-preview", {
       method: "POST",
-      body: JSON.stringify({ text: rawText }),
+      body: JSON.stringify({ text: rawText, ...context }),
     }),
 
-  quickAddTask: (rawText: string): Promise<QuickAddOut> =>
+  quickAddTask: (
+    rawText: string,
+    context?: import("./types").QuickAddContext
+  ): Promise<QuickAddOut> =>
     request<QuickAddOut>("/api/v1/tasks/quick-add", {
       method: "POST",
-      body: JSON.stringify({ text: rawText }),
+      body: JSON.stringify({ text: rawText, ...context }),
     }),
 
   updateTask: (id: string, data: TaskUpdateIn): Promise<TaskOut> =>

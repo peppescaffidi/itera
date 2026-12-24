@@ -195,6 +195,10 @@ class TaskCountsOut(BaseModel):
 class QuickAddRequest(BaseModel):
     text: str = Field(..., min_length=1)
     reference_date: date | None = None
+    default_area_id: uuid.UUID | None = None
+    default_project_id: uuid.UUID | None = None
+    default_status: TaskStatusType | None = None
+    default_due_date: date | None = None
 
 
 class ParsePreviewOut(BaseModel):

@@ -534,3 +534,63 @@ def test_upcoming_view_optional_date_range(client):
     )
     assert past_res.status_code == 200
     assert [t["title"] for t in past_res.json()] == ["Past task"]
+
+
+def test_quick_add_multiword_project_and_default_context(client):
+    areas = client.get("/api/v1/areas").json()
+    lavoro_id = next(a["id"] for a in areas if a["slug"] == "lavoro")
+
+    proj_res = client.post(
+        "/api/v1/projects",
+        json={"name": "AI Governance", "area_id": lavoro_id},
+    )
+    assert proj_res.status_code == 201
+    proj_id = proj_res.json()["id"]
+
+    # 1. Unquoted multi-word project tag
+    r1 = client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "Implementare la funzionalità X #AI Governance"},
+    )
+    assert r1.status_code == 201
+    t1 = r1.json()["task"]
+    assert t1["title"] == "Implementare la funzionalità X"
+    assert t1["project_id"] == proj_id
+    assert t1["area_id"] == lavoro_id
+    assert t1["status"] == "active"
+
+    # 2. Default project context
+    r2 = client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "Task nel progetto", "default_project_id": proj_id},
+    )
+    assert r2.status_code == 201
+    t2 = r2.json()["task"]
+    assert t2["project_id"] == proj_id
+    assert t2["area_id"] == lavoro_id
+    assert t2["status"] == "active"
+
+    # 3. Default waiting_for / someday_maybe context
+    r3 = client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "Attesa risposta", "default_status": "waiting_for"},
+    )
+    assert r3.status_code == 201
+    assert r3.json()["task"]["status"] == "waiting_for"
+
+    r4 = client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "Idea futura", "default_status": "someday_maybe"},
+    )
+    assert r4.status_code == 201
+    assert r4.json()["task"]["status"] == "someday_maybe"
+
+    # 4. Default due_date (Oggi view)
+    today_str = _today().isoformat()
+    r5 = client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "Task di oggi", "default_due_date": today_str},
+    )
+    assert r5.status_code == 201
+    assert r5.json()["task"]["due_date"] == today_str
+    assert r5.json()["task"]["status"] == "active"

@@ -121,6 +121,13 @@ export interface ParsePreviewOut {
   recurrence_rule?: RecurrenceRule | null;
 }
 
+export interface QuickAddContext {
+  default_area_id?: string;
+  default_project_id?: string;
+  default_status?: TaskStatus;
+  default_due_date?: string;
+}
+
 export interface QuickAddOut {
   task: TaskOut;
   warnings: string[];

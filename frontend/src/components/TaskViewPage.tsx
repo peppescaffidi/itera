@@ -11,6 +11,7 @@ import { useAreas, useTasks, useUpdateTask } from "@/lib/hooks";
 import type {
   AreaWithProjects,
   Priority,
+  QuickAddContext,
   TaskOut,
   TaskQueryParams,
 } from "@/lib/types";
@@ -113,6 +114,25 @@ export function TaskViewPage({
   const { data: areas = EMPTY_AREAS } = useAreas();
   const updateTask = useUpdateTask();
   const { showToast } = useToast();
+
+  const quickAddContext = useMemo<QuickAddContext | undefined>(() => {
+    if (queryParams.project_id) {
+      return { default_project_id: queryParams.project_id };
+    }
+    if (queryParams.area_id) {
+      return { default_area_id: queryParams.area_id };
+    }
+    if (queryParams.view === "waiting_for") {
+      return { default_status: "waiting_for" };
+    }
+    if (queryParams.view === "someday_maybe") {
+      return { default_status: "someday_maybe" };
+    }
+    if (mode === "today" || queryParams.view === "today") {
+      return { default_due_date: getTodayISO() };
+    }
+    return undefined;
+  }, [queryParams.project_id, queryParams.area_id, queryParams.view, mode]);
 
   const isCompletedView = queryParams.view === "completed";
   const sortedTasks = useMemo(
@@ -318,7 +338,10 @@ export function TaskViewPage({
 
       {/* Inline Quick Add */}
       {showQuickAdd && (
-        <QuickAddBar placeholder={quickAddPlaceholder} />
+        <QuickAddBar
+          placeholder={quickAddPlaceholder}
+          defaultContext={quickAddContext}
+        />
       )}
 
       {/* Optional AI Focus Advisor Slot (only in list mode) */}
