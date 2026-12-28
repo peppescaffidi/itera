@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { searchKeymap } from "@codemirror/search";
-import { EditorState } from "@codemirror/state";
+import { Annotation, EditorState } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { Calendar } from "lucide-react";
 import type { WikiNoteSummaryOut } from "@/lib/types";
@@ -20,6 +20,8 @@ import {
 } from "./obsidianLivePreview";
 
 export type WikiEditorMode = "live" | "source" | "reading";
+
+const externalSyncAnnotation = Annotation.define<boolean>();
 
 interface WikiMarkdownEditorProps {
   notePath: string;
@@ -342,7 +344,12 @@ export function WikiMarkdownEditor({
       placeholder("Inizia a scrivere in Markdown... Usa [[ per collegare note"),
       wikiEditorTheme,
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
+        if (
+          update.docChanged &&
+          !update.transactions.every((tr) =>
+            tr.annotation(externalSyncAnnotation)
+          )
+        ) {
           onChangeRef.current(update.state.doc.toString());
         }
       }),
@@ -386,6 +393,7 @@ export function WikiMarkdownEditor({
     if (value !== current) {
       view.dispatch({
         changes: { from: 0, to: current.length, insert: value },
+        annotations: externalSyncAnnotation.of(true),
       });
     }
   }, [value, mode]);
