@@ -45,9 +45,31 @@ import {
 
 type SaveStatus = "saved" | "dirty" | "saving" | "conflict" | "error";
 
-const AUTOSAVE_DELAY_MS = 800;
+const AUTOSAVE_DELAY_MS = 5000;
+const WIKI_AUTOSAVE_STORAGE_KEY = "wiki_autosave_enabled";
 const EMPTY_NOTES: WikiNoteSummaryOut[] = [];
 const EMPTY_TREE: WikiTreeNodeOut[] = [];
+
+function readAutosavePreference(): boolean {
+  try {
+    if (typeof window === "undefined") return true;
+    const saved = window.localStorage.getItem(WIKI_AUTOSAVE_STORAGE_KEY);
+    if (saved === "false") return false;
+    if (saved === "true") return true;
+  } catch {
+    // Ignore localStorage access errors
+  }
+  return true;
+}
+
+function writeAutosavePreference(enabled: boolean): void {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(WIKI_AUTOSAVE_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore localStorage access errors
+  }
+}
 
 export function WikiWorkspace() {
   const router = useRouter();
@@ -67,16 +89,32 @@ export function WikiWorkspace() {
   const [draftContent, setDraftContent] = useState("");
   const [loadedEtag, setLoadedEtag] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
+  const [autosaveEnabled, setAutosaveEnabled] = useState(true);
+  const [pendingNavAction, setPendingNavAction] = useState<
+    (() => void | Promise<void>) | null
+  >(null);
+  const [pendingNavSubmitting, setPendingNavSubmitting] = useState(false);
 
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestDraftRef = useRef("");
   const latestPathRef = useRef<string | null>(null);
   const latestEtagRef = useRef<string | null>(null);
+  const autosaveEnabledRef = useRef(autosaveEnabled);
+  const saveStatusRef = useRef<SaveStatus>(saveStatus);
   const dailyInitializedRef = useRef(false);
 
   latestDraftRef.current = draftContent;
   latestPathRef.current = selectedPath;
   latestEtagRef.current = loadedEtag;
+  autosaveEnabledRef.current = autosaveEnabled;
+  saveStatusRef.current = saveStatus;
+
+  // Restore persisted autosave preference on mount
+  useEffect(() => {
+    const enabled = readAutosavePreference();
+    autosaveEnabledRef.current = enabled;
+    setAutosaveEnabled(enabled);
+  }, []);
 
   const { data: treeData, isLoading: treeLoading } = useWikiTree();
   const {
@@ -151,6 +189,9 @@ export function WikiWorkspace() {
   // Load note content when noteData changes for the currently selected path
   useEffect(() => {
     if (!noteData || noteData.path !== selectedPath) return;
+    latestDraftRef.current = noteData.content;
+    latestEtagRef.current = noteData.etag;
+    saveStatusRef.current = "saved";
     setDraftContent(noteData.content);
     setLoadedEtag(noteData.etag);
     setSaveStatus("saved");
@@ -169,29 +210,36 @@ export function WikiWorkspace() {
     async (
       contentOverride?: string,
       opts?: { forceOverwrite?: boolean }
-    ) => {
+    ): Promise<boolean> => {
       const path = latestPathRef.current;
-      if (!path) return;
+      if (!path) return false;
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
       const content = contentOverride ?? latestDraftRef.current;
       setSaveStatus("saving");
+      saveStatusRef.current = "saving";
       try {
         const updated = await saveNote.mutateAsync({
           path,
           content,
           expected_etag: opts?.forceOverwrite ? null : latestEtagRef.current,
         });
+        latestEtagRef.current = updated.etag;
         setLoadedEtag(updated.etag);
+        saveStatusRef.current = "saved";
         setSaveStatus("saved");
+        return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
+          saveStatusRef.current = "conflict";
           setSaveStatus("conflict");
         } else {
+          saveStatusRef.current = "error";
           setSaveStatus("error");
         }
+        return false;
       }
     },
     [saveNote]
@@ -199,17 +247,181 @@ export function WikiWorkspace() {
 
   const handleEditorChange = useCallback(
     (nextValue: string) => {
+      latestDraftRef.current = nextValue;
       setDraftContent(nextValue);
-      setSaveStatus((prev) => (prev === "conflict" ? "conflict" : "dirty"));
+      setSaveStatus((prev) => {
+        const next = prev === "conflict" ? "conflict" : "dirty";
+        saveStatusRef.current = next;
+        return next;
+      });
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (autosaveEnabledRef.current) {
+        autosaveTimerRef.current = setTimeout(() => {
+          performSave(nextValue);
+        }, AUTOSAVE_DELAY_MS);
+      }
+    },
+    [performSave]
+  );
+
+  const handleToggleAutosave = useCallback(() => {
+    const nextEnabled = !autosaveEnabledRef.current;
+    autosaveEnabledRef.current = nextEnabled;
+    setAutosaveEnabled(nextEnabled);
+    writeAutosavePreference(nextEnabled);
+
+    if (!nextEnabled) {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      return;
+    }
+
+    // Re-enabling autosave with pending edits saves immediately
+    if (
+      latestPathRef.current &&
+      (saveStatusRef.current === "dirty" || saveStatusRef.current === "error")
+    ) {
+      void performSave(latestDraftRef.current);
+    }
+  }, [performSave]);
+
+  const hasUnsavedChanges = Boolean(
+    selectedPath &&
+      (saveStatus === "dirty" ||
+        saveStatus === "saving" ||
+        saveStatus === "error" ||
+        saveStatus === "conflict")
+  );
+
+  const guardUnsavedNavigation = useCallback(
+    (action: () => void | Promise<void>, targetPath?: string) => {
+      if (targetPath && targetPath === latestPathRef.current) {
+        return;
+      }
+      const status = saveStatusRef.current;
+      const isDirty = Boolean(
+        latestPathRef.current &&
+          (status === "dirty" ||
+            status === "saving" ||
+            status === "error" ||
+            status === "conflict")
+      );
+      if (!isDirty) {
+        void action();
+        return;
+      }
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      setPendingNavAction(() => action);
+    },
+    []
+  );
+
+  const handleCancelPendingNav = useCallback(() => {
+    setPendingNavAction(null);
+    if (
+      autosaveEnabledRef.current &&
+      latestPathRef.current &&
+      saveStatusRef.current === "dirty"
+    ) {
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
       }
       autosaveTimerRef.current = setTimeout(() => {
-        performSave(nextValue);
+        performSave(latestDraftRef.current);
       }, AUTOSAVE_DELAY_MS);
-    },
-    [performSave]
-  );
+    }
+  }, [performSave]);
+
+  const handleDiscardPendingNav = useCallback(() => {
+    const action = pendingNavAction;
+    setPendingNavAction(null);
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    saveStatusRef.current = "saved";
+    setSaveStatus("saved");
+    if (action) {
+      void action();
+    }
+  }, [pendingNavAction]);
+
+  const handleSaveAndContinueNav = useCallback(async () => {
+    const action = pendingNavAction;
+    if (!action) return;
+    setPendingNavSubmitting(true);
+    try {
+      const ok = await performSave();
+      setPendingNavAction(null);
+      if (ok) {
+        await action();
+      }
+    } finally {
+      setPendingNavSubmitting(false);
+    }
+  }, [pendingNavAction, performSave]);
+
+  // Warn on tab close / page reload when there are unsaved edits
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  // Intercept internal Next.js <Link> navigation when there are unsaved edits
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleDocumentClick = (e: MouseEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (!target || target.closest('[role="dialog"]')) return;
+      const anchor = target.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
+
+      let url: URL;
+      try {
+        url = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      const currentPathWithSearch = `${window.location.pathname}${window.location.search}`;
+      const nextPathWithSearch = `${url.pathname}${url.search}`;
+      if (nextPathWithSearch === currentPathWithSearch) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      guardUnsavedNavigation(() => {
+        router.push(`${url.pathname}${url.search}${url.hash}`);
+      });
+    };
+    document.addEventListener("click", handleDocumentClick, true);
+    return () =>
+      document.removeEventListener("click", handleDocumentClick, true);
+  }, [hasUnsavedChanges, guardUnsavedNavigation, router]);
 
   const handleReloadServerVersion = async () => {
     const res = await refetchNote();
@@ -381,9 +593,16 @@ export function WikiWorkspace() {
       todayDailyPath={todayDailyPath}
       selectedPath={selectedPath}
       isLoading={treeLoading}
-      onSelectNote={(p) => selectPath(p, true)}
-      onOpenTodayDaily={handleOpenTodayDaily}
-      onCreateNote={handleCreateNote}
+      onSelectNote={(p) => guardUnsavedNavigation(() => selectPath(p, true), p)}
+      onOpenTodayDaily={() =>
+        guardUnsavedNavigation(
+          handleOpenTodayDaily,
+          todayDailyPath || undefined
+        )
+      }
+      onCreateNote={(path) =>
+        guardUnsavedNavigation(() => handleCreateNote(path))
+      }
       onCreateFolder={handleCreateFolder}
       onRenameNote={handleRenameNote}
       onRenameFolder={handleRenameFolder}
@@ -397,7 +616,7 @@ export function WikiWorkspace() {
   const inspectorElement = (
     <WikiInspectorPanel
       note={noteData?.path === selectedPath ? noteData : null}
-      onOpenNote={(p) => selectPath(p, true)}
+      onOpenNote={(p) => guardUnsavedNavigation(() => selectPath(p, true), p)}
     />
   );
 
@@ -527,40 +746,71 @@ export function WikiWorkspace() {
               })}
             </div>
 
-            {/* Save Status Indicator */}
-            <span
-              data-testid="wiki-save-status"
-              className={`hidden items-center gap-1 text-[11px] font-medium md:inline-flex ${
-                saveStatus === "conflict"
-                  ? "text-amber-700"
-                  : saveStatus === "error"
-                    ? "text-red-600"
-                    : saveStatus === "dirty"
-                      ? "text-zinc-500"
-                      : "text-emerald-700"
-              }`}
-            >
-              {saveStatus === "saving" && (
-                <>
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Salvataggio...
-                </>
-              )}
-              {saveStatus === "saved" && (
-                <>
-                  <Check className="h-3 w-3" />
-                  Salvato
-                </>
-              )}
-              {saveStatus === "dirty" && "Modifiche non salvate"}
-              {saveStatus === "conflict" && (
-                <>
-                  <AlertTriangle className="h-3 w-3" />
-                  Conflitto rilevato
-                </>
-              )}
-              {saveStatus === "error" && "Errore salvataggio"}
-            </span>
+            {/* Autosave Toggle + Save Status Indicator */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autosaveEnabled}
+                aria-label="Salvataggio automatico"
+                data-testid="wiki-autosave-toggle"
+                onClick={handleToggleAutosave}
+                title={
+                  autosaveEnabled
+                    ? "Salvataggio automatico attivo (salva dopo 5s di inattività)"
+                    : "Salvataggio automatico disattivato (salva manualmente)"
+                }
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors ${
+                    autosaveEnabled ? "bg-emerald-600" : "bg-zinc-300"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      autosaveEnabled ? "translate-x-3" : "translate-x-0.5"
+                    }`}
+                  />
+                </span>
+                <span className="hidden sm:inline">Auto</span>
+              </button>
+
+              <span
+                data-testid="wiki-save-status"
+                className={`hidden items-center gap-1 text-[11px] font-medium md:inline-flex ${
+                  saveStatus === "conflict"
+                    ? "text-amber-700"
+                    : saveStatus === "error"
+                      ? "text-red-600"
+                      : saveStatus === "dirty"
+                        ? "text-zinc-500"
+                        : "text-emerald-700"
+                }`}
+              >
+                {saveStatus === "saving" && (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Salvataggio...
+                  </>
+                )}
+                {saveStatus === "saved" && (
+                  <>
+                    <Check className="h-3 w-3" />
+                    Salvato
+                  </>
+                )}
+                {saveStatus === "dirty" && "Modifiche non salvate"}
+                {saveStatus === "conflict" && (
+                  <>
+                    <AlertTriangle className="h-3 w-3" />
+                    Conflitto rilevato
+                  </>
+                )}
+                {saveStatus === "error" && "Errore salvataggio"}
+              </span>
+            </div>
 
             {/* Manual Save */}
             <button
@@ -569,7 +819,11 @@ export function WikiWorkspace() {
               disabled={!selectedPath || saveStatus === "saving"}
               title="Salva ora (⌘S / Ctrl+S)"
               aria-label="Salva nota"
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium disabled:opacity-40 ${
+                saveStatus === "dirty" && !autosaveEnabled
+                  ? "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+              }`}
             >
               <Save className="h-3.5 w-3.5" />
               <span className="hidden md:inline">Salva</span>
@@ -647,7 +901,16 @@ export function WikiWorkspace() {
               notes={notes}
               onChange={handleEditorChange}
               onSaveNow={() => performSave()}
-              onOpenWikilink={handleOpenWikilink}
+              onOpenWikilink={(target) => {
+                const resolved = resolveWikilinkTarget(target, notes);
+                if (resolved && resolved.path === latestPathRef.current) {
+                  return;
+                }
+                guardUnsavedNavigation(
+                  () => handleOpenWikilink(target),
+                  resolved?.path
+                );
+              }}
               onToggleTask={handleToggleTask}
             />
           )}
@@ -683,6 +946,67 @@ export function WikiWorkspace() {
             </div>
             <div className="h-[calc(100%-2.5rem)]">{inspectorElement}</div>
           </aside>
+        </div>
+      )}
+      {/* Unsaved Changes Confirmation Dialog */}
+      {pendingNavAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Modifiche non salvate"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={handleCancelPendingNav}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-amber-100 p-2 text-amber-700">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Modifiche non salvate
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-600">
+                  Hai delle modifiche non salvate nella nota corrente. Vuoi
+                  salvarle prima di continuare?
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCancelPendingNav}
+                disabled={pendingNavSubmitting}
+                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardPendingNav}
+                disabled={pendingNavSubmitting}
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-40"
+              >
+                Scarta modifiche
+              </button>
+              {saveStatus !== "conflict" && (
+                <button
+                  type="button"
+                  onClick={handleSaveAndContinueNav}
+                  disabled={pendingNavSubmitting}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                >
+                  {pendingNavSubmitting && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Salva e continua
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
