@@ -3,11 +3,18 @@
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, Compass, Plus, Target } from "lucide-react";
 import { GoalCard } from "@/components/GoalCard";
+import { GoalDetailDrawer } from "@/components/GoalDetailDrawer";
 import { GoalModal } from "@/components/GoalModal";
 import { GoalsCompass } from "@/components/GoalsCompass";
 import { useToast } from "@/components/Providers";
+import { GOAL_STATUS_META, GOAL_STATUS_ORDER } from "@/lib/goalUtils";
 import { useAnnualPlan, useAreas, useUpdateQuarter } from "@/lib/hooks";
-import type { AreaWithProjects, GoalOut, QuarterOut } from "@/lib/types";
+import type {
+  AreaWithProjects,
+  GoalOut,
+  GoalStatus,
+  QuarterOut,
+} from "@/lib/types";
 
 const EMPTY_AREAS: AreaWithProjects[] = [];
 
@@ -97,17 +104,56 @@ export default function GoalsPage() {
   const [year, setYear] = useState(2026);
   const [activeTab, setActiveTab] = useState<"goals" | "compass">("goals");
   const [quarterFilter, setQuarterFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<GoalStatus | "all">("all");
+  const [areaFilter, setAreaFilter] = useState<string>("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalOut | null>(null);
+  const [selectedGoal, setSelectedGoal] = useState<{
+    id: string;
+    section: "overview" | "linked";
+  } | null>(null);
 
   const { data: plan, isLoading, isError } = useAnnualPlan(year);
   const { data: areas = EMPTY_AREAS } = useAreas();
 
+  const statusCounts = useMemo(() => {
+    const counts: Record<GoalStatus, number> = {
+      active: 0,
+      completed: 0,
+      partial: 0,
+      failed: 0,
+      paused: 0,
+    };
+    if (!plan) return counts;
+    for (const g of plan.goals) {
+      if (quarterFilter !== "all" && g.quarter_id !== quarterFilter) continue;
+      if (areaFilter !== "all" && g.area_id !== areaFilter) continue;
+      counts[g.status] = (counts[g.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [plan, quarterFilter, areaFilter]);
+
+  const totalMatchingStatusPool = useMemo(
+    () =>
+      Object.values(statusCounts).reduce((acc, count) => acc + count, 0),
+    [statusCounts]
+  );
+
   const filteredGoals = useMemo(() => {
     if (!plan) return [];
-    if (quarterFilter === "all") return plan.goals;
-    return plan.goals.filter((g) => g.quarter_id === quarterFilter);
-  }, [plan, quarterFilter]);
+    return plan.goals.filter((g) => {
+      if (quarterFilter !== "all" && g.quarter_id !== quarterFilter) {
+        return false;
+      }
+      if (statusFilter !== "all" && g.status !== statusFilter) {
+        return false;
+      }
+      if (areaFilter !== "all" && g.area_id !== areaFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [plan, quarterFilter, statusFilter, areaFilter]);
 
   const totalGoalsCount = plan?.goals.length ?? 0;
 
@@ -127,6 +173,8 @@ export default function GoalsPage() {
               onChange={(e) => {
                 setYear(Number(e.target.value));
                 setQuarterFilter("all");
+                setStatusFilter("all");
+                setAreaFilter("all");
               }}
               className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700"
             >
@@ -260,6 +308,54 @@ export default function GoalsPage() {
               )}
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("all")}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                    statusFilter === "all"
+                      ? "bg-zinc-900 text-white"
+                      : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70"
+                  }`}
+                >
+                  Tutti {totalMatchingStatusPool}
+                </button>
+                {GOAL_STATUS_ORDER.map((s) => {
+                  const meta = GOAL_STATUS_META[s];
+                  const active = statusFilter === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setStatusFilter(s)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? "bg-zinc-900 text-white"
+                          : `${meta.badgeClass} opacity-85 hover:opacity-100`
+                      }`}
+                    >
+                      {meta.label} {statusCounts[s]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <select
+                aria-label="Filtra per area"
+                value={areaFilter}
+                onChange={(e) => setAreaFilter(e.target.value)}
+                className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="all">Tutte le aree</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {filteredGoals.length === 0 ? (
               <div className="rounded-xl border border-dashed border-zinc-200 bg-white/60 px-6 py-12 text-center">
                 <p className="text-sm text-zinc-500">
@@ -277,6 +373,9 @@ export default function GoalsPage() {
                       setEditingGoal(g);
                       setModalOpen(true);
                     }}
+                    onOpenDetail={(g, section = "overview") =>
+                      setSelectedGoal({ id: g.id, section })
+                    }
                   />
                 ))}
               </div>
@@ -295,6 +394,16 @@ export default function GoalsPage() {
           editingGoal={editingGoal}
         />
       )}
+
+      <GoalDetailDrawer
+        goalId={selectedGoal?.id ?? null}
+        initialSection={selectedGoal?.section ?? "overview"}
+        onClose={() => setSelectedGoal(null)}
+        onEdit={(g) => {
+          setEditingGoal(g);
+          setModalOpen(true);
+        }}
+      />
     </div>
   );
 }

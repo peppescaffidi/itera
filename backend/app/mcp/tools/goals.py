@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import joinedload
 
 from app.api.v1.annual_plans import _build_annual_plan_out
@@ -24,9 +24,12 @@ from app.models.area import Area
 from app.models.goal import Goal
 from app.models.project import Project
 from app.models.task import Task
+from app.models.wiki import WikiEntityLink
 from app.schemas.annual_plan import QuarterOut
 from app.schemas.goal import GoalCreate, SmartActionItem
-from app.services.goals import build_goals_out, get_or_create_annual_plan
+from app.services.goals import build_goal_detail_out, build_goals_out, get_or_create_annual_plan
+
+GoalStatusLiteral = Literal["active", "completed", "partial", "failed", "paused"]
 
 
 def _serialize_goal_out(db_goal_out: Any, year: int | None = None) -> dict[str, Any]:
@@ -162,7 +165,7 @@ def list_goals(
     quarter_id: str | None = None,
     area_id: str | None = None,
     goal_type: Literal["milestone", "habit"] | None = None,
-    status: Literal["active", "completed", "paused"] | None = "active",
+    status: GoalStatusLiteral | None = "active",
 ) -> list[dict[str, Any]]:
     """List annual and quarterly goals in Itera, with smart_actions and linked counts."""
     with get_db_session() as db:
@@ -191,9 +194,27 @@ def list_goals(
 
 
 @mcp_server.tool()
+def get_goal(goal_id: str) -> dict[str, Any]:
+    """Read full details of a goal, including linked projects, tasks, habits, and leisure items."""
+    gid = require_uuid(goal_id, "goal_id")
+    with get_db_session() as db:
+        goal = db.scalar(
+            select(Goal)
+            .options(joinedload(Goal.quarter), joinedload(Goal.area), joinedload(Goal.annual_plan))
+            .where(Goal.id == gid)
+        )
+        if goal is None:
+            raise ToolError(f"Goal not found: {goal_id}")
+        yr = goal.annual_plan.year if goal.annual_plan else None
+        return _serialize_goal_out(build_goal_detail_out(db, goal), year=yr)
+
+
+@mcp_server.tool()
 def create_goal(
     title: str,
     description: str | None = None,
+    expected_outcome: str | None = None,
+    outcome_notes: str | None = None,
     year: int | None = None,
     quarter_id: str | None = None,
     quarter_number: int | None = None,
@@ -205,7 +226,7 @@ def create_goal(
     unit: str | None = None,
     deadline: str | None = None,
     smart_actions: list[dict[str, Any]] | None = None,
-    status: Literal["active", "completed", "paused"] = "active",
+    status: GoalStatusLiteral = "active",
 ) -> dict[str, Any]:
     """Create a new annual or quarterly goal in Itera (use quarter_id or quarter_number 1..4)."""
     check_write_access()
@@ -244,6 +265,8 @@ def create_goal(
             payload = GoalCreate(
                 title=title,
                 description=description,
+                expected_outcome=expected_outcome,
+                outcome_notes=outcome_notes,
                 annual_plan_id=plan.id,
                 year=target_year,
                 quarter_id=q_uuid,
@@ -266,6 +289,8 @@ def create_goal(
             area_id=payload.area_id,
             title=payload.title,
             description=payload.description,
+            expected_outcome=payload.expected_outcome,
+            outcome_notes=payload.outcome_notes,
             goal_type=payload.goal_type,
             priority_order=payload.priority_order,
             target_value=payload.target_value,
@@ -290,6 +315,8 @@ def update_goal(
     goal_id: str,
     title: str | None = None,
     description: str | None = None,
+    expected_outcome: str | None = None,
+    outcome_notes: str | None = None,
     quarter_id: str | None = None,
     area_id: str | None = None,
     goal_type: Literal["milestone", "habit"] | None = None,
@@ -299,18 +326,27 @@ def update_goal(
     unit: str | None = None,
     deadline: str | None = None,
     smart_actions: list[dict[str, Any]] | None = None,
-    status: Literal["active", "completed", "paused"] | None = None,
+    status: GoalStatusLiteral | None = None,
     clear_fields: list[str] | None = None,
 ) -> dict[str, Any]:
     """Partially update a goal (progress, smart_actions, deadline, status, quarter/area).
-    Use clear_fields to clear optional fields (description, quarter_id, area_id, target_value,
-    unit, deadline).
+    Use clear_fields to clear optional fields (description, expected_outcome, outcome_notes,
+    quarter_id, area_id, target_value, unit, deadline).
     """
     check_write_access()
     gid = require_uuid(goal_id, "goal_id")
     to_clear = validate_clear_fields(
         clear_fields,
-        {"description", "quarter_id", "area_id", "target_value", "unit", "deadline"},
+        {
+            "description",
+            "expected_outcome",
+            "outcome_notes",
+            "quarter_id",
+            "area_id",
+            "target_value",
+            "unit",
+            "deadline",
+        },
     )
     with get_db_session() as db:
         goal = db.get(Goal, gid)
@@ -327,6 +363,16 @@ def update_goal(
             goal.description = None
         elif description is not None:
             goal.description = description
+
+        if "expected_outcome" in to_clear:
+            goal.expected_outcome = None
+        elif expected_outcome is not None:
+            goal.expected_outcome = expected_outcome
+
+        if "outcome_notes" in to_clear:
+            goal.outcome_notes = None
+        elif outcome_notes is not None:
+            goal.outcome_notes = outcome_notes
 
         if "quarter_id" in to_clear:
             goal.quarter_id = None
@@ -355,6 +401,8 @@ def update_goal(
             goal.target_value = target_value
 
         if current_value is not None:
+            if current_value < 0:
+                raise ToolError("current_value must be >= 0")
             goal.current_value = current_value
 
         if "unit" in to_clear:
@@ -406,6 +454,12 @@ def delete_goal(goal_id: str, confirm: bool = False) -> dict[str, Any]:
         title = goal.title
         db.execute(update(Project).where(Project.goal_id == gid).values(goal_id=None))
         db.execute(update(Task).where(Task.goal_id == gid).values(goal_id=None))
+        db.execute(
+            delete(WikiEntityLink).where(
+                WikiEntityLink.entity_type == "goal",
+                WikiEntityLink.entity_id == gid,
+            )
+        )
         db.delete(goal)
         db.commit()
         return {"deleted": True, "goal_id": str(gid), "title": title}

@@ -69,6 +69,8 @@ const mockGoals: GoalOut[] = [
     area_name: "Crescita",
     title: "Leggere 12 libri nel 2026",
     description: null,
+    expected_outcome: null,
+    outcome_notes: null,
     goal_type: "habit",
     priority_order: 1,
     target_value: 12,

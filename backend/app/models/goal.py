@@ -47,6 +47,8 @@ class Goal(TenantScopedMixin, Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     goal_type: Mapped[str] = mapped_column(String(20), nullable=False, default="milestone")
     priority_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     target_value: Mapped[float | None] = mapped_column(Float, nullable=True)

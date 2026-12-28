@@ -48,6 +48,7 @@ export const queryKeys = {
   tasks: (params?: TaskQueryParams) => ["tasks", "list", params ?? {}] as const,
   annualPlan: (year: number) => ["annual-plans", year] as const,
   goals: (params?: GoalQueryParams) => ["goals", params ?? {}] as const,
+  goalDetail: (id: string) => ["goals", "detail", id] as const,
   weeklyReviews: ["weekly-reviews"] as const,
   weeklyReviewSnapshot: (id: string) =>
     ["weekly-reviews", id, "snapshot"] as const,
@@ -230,6 +231,14 @@ export function useGoals(params?: GoalQueryParams) {
   return useQuery({
     queryKey: queryKeys.goals(params),
     queryFn: () => api.getGoals(params),
+  });
+}
+
+export function useGoalDetail(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.goalDetail(id ?? ""),
+    queryFn: () => api.getGoalDetail(id!),
+    enabled: Boolean(id),
   });
 }
 

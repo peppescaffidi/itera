@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
-import { useCreateGoal, useUpdateGoal } from "@/lib/hooks";
+import { useRouter } from "next/navigation";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
+import {
+  GOAL_STATUS_META,
+  GOAL_STATUS_ORDER,
+  resolveGoalWikilinkHref,
+} from "@/lib/goalUtils";
+import { useCreateGoal, useUpdateGoal, useWikiTree } from "@/lib/hooks";
 import type {
   AreaWithProjects,
   GoalOut,
@@ -10,6 +16,7 @@ import type {
   GoalType,
   QuarterOut,
 } from "@/lib/types";
+import { CompactMarkdownEditor } from "./markdown/CompactMarkdownEditor";
 import { useToast } from "./Providers";
 
 interface GoalModalProps {
@@ -29,29 +36,47 @@ export function GoalModal({
   quarters,
   editingGoal = null,
 }: GoalModalProps) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [expectedOutcome, setExpectedOutcome] = useState("");
+  const [outcomeNotes, setOutcomeNotes] = useState("");
+  const [showOutcomeNotes, setShowOutcomeNotes] = useState(false);
   const [goalType, setGoalType] = useState<GoalType>("milestone");
   const [status, setStatus] = useState<GoalStatus>("active");
   const [areaId, setAreaId] = useState("");
   const [quarterId, setQuarterId] = useState("");
+  const [currentValue, setCurrentValue] = useState("0");
   const [targetValue, setTargetValue] = useState("");
   const [unit, setUnit] = useState("");
   const [deadline, setDeadline] = useState("");
 
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
+  const { data: wikiTree } = useWikiTree();
   const { showToast } = useToast();
+
+  const wikiNotes = wikiTree?.notes ?? [];
 
   useEffect(() => {
     if (!isOpen) return;
     if (editingGoal) {
       setTitle(editingGoal.title);
       setDescription(editingGoal.description ?? "");
+      setExpectedOutcome(editingGoal.expected_outcome ?? "");
+      const notesVal = editingGoal.outcome_notes ?? "";
+      setOutcomeNotes(notesVal);
+      setShowOutcomeNotes(
+        Boolean(notesVal.trim()) ||
+          editingGoal.status === "completed" ||
+          editingGoal.status === "partial" ||
+          editingGoal.status === "failed"
+      );
       setGoalType(editingGoal.goal_type);
       setStatus(editingGoal.status);
       setAreaId(editingGoal.area_id ?? "");
       setQuarterId(editingGoal.quarter_id ?? "");
+      setCurrentValue(String(editingGoal.current_value ?? 0));
       setTargetValue(
         editingGoal.target_value !== null ? String(editingGoal.target_value) : ""
       );
@@ -60,51 +85,75 @@ export function GoalModal({
     } else {
       setTitle("");
       setDescription("");
+      setExpectedOutcome("");
+      setOutcomeNotes("");
+      setShowOutcomeNotes(false);
       setGoalType("milestone");
       setStatus("active");
       setAreaId("");
       setQuarterId("");
+      setCurrentValue("0");
       setTargetValue("");
       setUnit("");
       setDeadline("");
     }
   }, [isOpen, editingGoal]);
 
+  useEffect(() => {
+    if (
+      status === "completed" ||
+      status === "partial" ||
+      status === "failed"
+    ) {
+      setShowOutcomeNotes(true);
+    }
+  }, [status]);
+
   if (!isOpen) return null;
+
+  const handleOpenWikilink = (target: string) => {
+    router.push(resolveGoalWikilinkHref(target, wikiNotes));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
 
+    const parsedCurrent =
+      currentValue.trim() === "" ? 0 : Math.max(0, Number(currentValue));
+    const parsedTarget =
+      targetValue.trim() === "" ? null : Number(targetValue);
+    const safeTarget =
+      parsedTarget !== null && Number.isFinite(parsedTarget) && parsedTarget >= 0
+        ? parsedTarget
+        : null;
+
+    const payload = {
+      title: title.trim(),
+      description: description.trim() || null,
+      expected_outcome: expectedOutcome.trim() || null,
+      outcome_notes: outcomeNotes.trim() || null,
+      goal_type: goalType,
+      status,
+      area_id: areaId || null,
+      quarter_id: quarterId || null,
+      current_value: Number.isFinite(parsedCurrent) ? parsedCurrent : 0,
+      target_value: safeTarget,
+      unit: unit.trim() || null,
+      deadline: deadline || null,
+    };
+
     try {
       if (editingGoal) {
         await updateGoal.mutateAsync({
           id: editingGoal.id,
-          data: {
-            title: title.trim(),
-            description: description.trim() || null,
-            goal_type: goalType,
-            status,
-            area_id: areaId || null,
-            quarter_id: quarterId || null,
-            target_value: targetValue ? Number(targetValue) : null,
-            unit: unit.trim() || null,
-            deadline: deadline || null,
-          },
+          data: payload,
         });
         showToast("Obiettivo aggiornato", "success");
       } else {
         await createGoal.mutateAsync({
           year,
-          title: title.trim(),
-          description: description.trim() || null,
-          goal_type: goalType,
-          status,
-          area_id: areaId || null,
-          quarter_id: quarterId || null,
-          target_value: targetValue ? Number(targetValue) : null,
-          unit: unit.trim() || null,
-          deadline: deadline || null,
+          ...payload,
         });
         showToast("Obiettivo creato", "success");
       }
@@ -128,7 +177,7 @@ export function GoalModal({
         role="dialog"
         aria-label={editingGoal ? "Modifica obiettivo" : "Nuovo obiettivo"}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-zinc-900">
@@ -171,12 +220,36 @@ export function GoalModal({
             >
               Descrizione / Perché conta
             </label>
-            <textarea
+            <CompactMarkdownEditor
               id="goal-desc"
-              rows={2}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-400 focus:outline-none"
+              onChange={setDescription}
+              placeholder="Descrivi il perché e il contesto in Markdown..."
+              minHeight={90}
+              maxHeight={200}
+              notes={wikiNotes}
+              onOpenWikilink={handleOpenWikilink}
+              ariaLabel="Descrizione / Perché conta"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="goal-expected-outcome"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Risultato atteso
+            </label>
+            <CompactMarkdownEditor
+              id="goal-expected-outcome"
+              value={expectedOutcome}
+              onChange={setExpectedOutcome}
+              placeholder="Cosa significa aver raggiunto questo obiettivo..."
+              minHeight={75}
+              maxHeight={180}
+              notes={wikiNotes}
+              onOpenWikilink={handleOpenWikilink}
+              ariaLabel="Risultato atteso"
             />
           </div>
 
@@ -212,9 +285,11 @@ export function GoalModal({
                 onChange={(e) => setStatus(e.target.value as GoalStatus)}
                 className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-400 focus:outline-none"
               >
-                <option value="active">Attivo</option>
-                <option value="completed">Completato</option>
-                <option value="paused">In pausa</option>
+                {GOAL_STATUS_ORDER.map((s) => (
+                  <option key={s} value={s}>
+                    {GOAL_STATUS_META[s].label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -266,7 +341,25 @@ export function GoalModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <label
+                htmlFor="goal-current"
+                className="mb-1 block text-xs font-medium text-zinc-600"
+              >
+                Valore attuale
+              </label>
+              <input
+                id="goal-current"
+                type="number"
+                min="0"
+                step="any"
+                value={currentValue}
+                onChange={(e) => setCurrentValue(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-400 focus:outline-none"
+              />
+            </div>
+
             <div>
               <label
                 htmlFor="goal-target"
@@ -317,6 +410,42 @@ export function GoalModal({
                 className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-sm text-zinc-900 focus:border-zinc-400 focus:outline-none"
               />
             </div>
+          </div>
+
+          {/* Outcome notes (collapsible unless completed/partial/failed or non-empty) */}
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-3">
+            <button
+              type="button"
+              onClick={() => setShowOutcomeNotes((prev) => !prev)}
+              className="flex w-full items-center justify-between text-xs font-medium text-zinc-700 hover:text-zinc-950"
+            >
+              <span>
+                {showOutcomeNotes
+                  ? "Risultato e considerazioni finali"
+                  : "Aggiungi risultato e considerazioni finali"}
+              </span>
+              {showOutcomeNotes ? (
+                <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+              )}
+            </button>
+
+            {showOutcomeNotes && (
+              <div className="mt-2">
+                <CompactMarkdownEditor
+                  id="goal-outcome-notes"
+                  value={outcomeNotes}
+                  onChange={setOutcomeNotes}
+                  placeholder="Riflessioni, cosa ha funzionato, lezioni apprese..."
+                  minHeight={85}
+                  maxHeight={180}
+                  notes={wikiNotes}
+                  onOpenWikilink={handleOpenWikilink}
+                  ariaLabel="Risultato e considerazioni finali"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

@@ -92,6 +92,7 @@ def test_mcp_initialize_list_tools_and_prompts(client):
         "update_annual_plan",
         "update_quarter",
         "list_goals",
+        "get_goal",
         "create_goal",
         "update_goal",
         "delete_goal",
@@ -523,3 +524,105 @@ def test_mcp_category_aware_duplicates_and_validation_resilience(client):
     )
     assert bad_id["result"]["isError"] is True
     assert "task_id is required" in bad_id["result"]["content"][0]["text"]
+
+
+def test_mcp_goals_outcome_fields_statuses_and_get_goal(client):
+    token = _create_pat(client)
+    areas = client.get("/api/v1/areas").json()
+    lavoro_id = areas[1]["id"]
+
+    # create_goal with expected_outcome, outcome_notes, partial status
+    created = _parse_tool_result(
+        _mcp_rpc(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "create_goal",
+                "arguments": {
+                    "title": "MCP Goal Upgrade",
+                    "year": 2026,
+                    "area_id": lavoro_id,
+                    "status": "partial",
+                    "target_value": 100,
+                    "current_value": 60,
+                    "expected_outcome": "Reach 100%",
+                    "outcome_notes": "Reached 60%",
+                },
+            },
+        )
+    )
+    goal_id = created["id"]
+    assert created["status"] == "partial"
+    assert created["expected_outcome"] == "Reach 100%"
+    assert created["outcome_notes"] == "Reached 60%"
+
+    # list_goals filtering by partial
+    partial_list = _parse_tool_result(
+        _mcp_rpc(
+            client,
+            token,
+            "tools/call",
+            {"name": "list_goals", "arguments": {"year": 2026, "status": "partial"}},
+        )
+    )
+    assert len(partial_list) == 1
+    assert partial_list[0]["id"] == goal_id
+
+    # update_goal with failed status and clear_fields for outcome_notes
+    updated = _parse_tool_result(
+        _mcp_rpc(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "update_goal",
+                "arguments": {
+                    "goal_id": goal_id,
+                    "status": "failed",
+                    "clear_fields": ["outcome_notes"],
+                },
+            },
+        )
+    )
+    assert updated["status"] == "failed"
+    assert updated["outcome_notes"] is None
+    assert updated["expected_outcome"] == "Reach 100%"
+
+    # Link project, task, habit, leisure item and fetch via get_goal
+    proj = client.post(
+        "/api/v1/projects",
+        json={"name": "MCP Goal Proj", "area_id": lavoro_id, "goal_id": goal_id},
+    ).json()
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "MCP Goal Task", "project_id": proj["id"]},
+    ).json()
+    habit = client.post(
+        "/api/v1/habits",
+        json={"title": "MCP Goal Habit", "goal_id": goal_id},
+    ).json()
+    leisure_res = client.post(
+        "/api/v1/leisure/items",
+        json={"title": "MCP Goal Book", "category": "book", "goal_id": goal_id},
+    )
+    assert leisure_res.status_code == 201
+    leisure = leisure_res.json()
+
+    detail = _parse_tool_result(
+        _mcp_rpc(
+            client,
+            token,
+            "tools/call",
+            {"name": "get_goal", "arguments": {"goal_id": goal_id}},
+        )
+    )
+    assert detail["id"] == goal_id
+    assert len(detail["linked_projects"]) == 1
+    assert detail["linked_projects"][0]["id"] == proj["id"]
+    assert len(detail["linked_tasks"]) == 1
+    assert detail["linked_tasks"][0]["id"] == task["id"]
+    assert len(detail["linked_habits"]) == 1
+    assert detail["linked_habits"][0]["id"] == habit["id"]
+    assert len(detail["linked_leisure_items"]) == 1
+    assert detail["linked_leisure_items"][0]["id"] == leisure["id"]

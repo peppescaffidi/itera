@@ -397,7 +397,8 @@ def test_alembic_upgrade_head_includes_m1_2_tables(tmp_path):
     command.upgrade(cfg, "head")
 
     engine = create_engine(db_url)
-    tables = set(inspect(engine).get_table_names())
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
     assert {
         "areas",
         "projects",
@@ -407,4 +408,240 @@ def test_alembic_upgrade_head_includes_m1_2_tables(tmp_path):
         "goals",
         "weekly_reviews",
     }.issubset(tables)
+
+    goal_cols = {col["name"] for col in insp.get_columns("goals")}
+    assert "expected_outcome" in goal_cols
+    assert "outcome_notes" in goal_cols
     engine.dispose()
+
+    # Verify clean downgrade -1 and re-upgrade head
+    command.downgrade(cfg, "-1")
+    engine_down = create_engine(db_url)
+    goal_cols_down = {col["name"] for col in inspect(engine_down).get_columns("goals")}
+    assert "expected_outcome" not in goal_cols_down
+    assert "outcome_notes" not in goal_cols_down
+    engine_down.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_up = create_engine(db_url)
+    goal_cols_up = {col["name"] for col in inspect(engine_up).get_columns("goals")}
+    assert "expected_outcome" in goal_cols_up
+    assert "outcome_notes" in goal_cols_up
+    engine_up.dispose()
+
+
+def test_goal_outcome_fields_new_statuses_and_current_value_validation(client):
+    # Negative current_value rejected on create
+    bad_create = client.post(
+        "/api/v1/goals",
+        json={"title": "Invalid progress", "year": 2026, "current_value": -1},
+    )
+    assert bad_create.status_code == 422
+
+    # Large values allowed (e.g. 10000) + expected_outcome & outcome_notes
+    created = client.post(
+        "/api/v1/goals",
+        json={
+            "title": "Risparmio 2026",
+            "year": 2026,
+            "target_value": 10000,
+            "current_value": 10000,
+            "unit": "€",
+            "status": "partial",
+            "expected_outcome": "Raggiungere 10k sul conto deposito.",
+            "outcome_notes": "Raggiunti 8.5k a fine anno per spese impreviste.",
+        },
+    )
+    assert created.status_code == 201
+    g1 = created.json()
+    assert g1["status"] == "partial"
+    assert g1["current_value"] == 10000.0
+    assert g1["expected_outcome"] == "Raggiungere 10k sul conto deposito."
+    assert g1["outcome_notes"] == "Raggiunti 8.5k a fine anno per spese impreviste."
+
+    # Negative current_value rejected on update
+    bad_patch = client.patch(f"/api/v1/goals/{g1['id']}", json={"current_value": -5})
+    assert bad_patch.status_code == 422
+
+    # Update to failed and clear outcome_notes
+    g2 = client.post(
+        "/api/v1/goals",
+        json={"title": "Corsa maratona", "year": 2026, "status": "failed"},
+    ).json()
+    assert g2["status"] == "failed"
+
+    patched = client.patch(
+        f"/api/v1/goals/{g1['id']}",
+        json={"status": "failed", "outcome_notes": None, "current_value": 12500},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["status"] == "failed"
+    assert patched.json()["outcome_notes"] is None
+    assert patched.json()["current_value"] == 12500.0
+
+    # Filter by partial and failed
+    assert len(client.get("/api/v1/goals?year=2026&status=failed").json()) == 2
+    assert len(client.get("/api/v1/goals?year=2026&status=partial").json()) == 0
+
+
+def test_goal_detail_endpoint_excludes_archived_deduplicates_and_cleans_wiki_links(
+    client, db_session
+):
+    from app.models.wiki import WikiEntityLink, WikiNote
+
+    areas = client.get("/api/v1/areas").json()
+    lavoro_id = areas[1]["id"]
+
+    goal = client.post(
+        "/api/v1/goals",
+        json={
+            "title": "Master Python & Backend",
+            "year": 2026,
+            "area_id": lavoro_id,
+            "expected_outcome": "Deliver v2 API",
+        },
+    ).json()
+    goal_id = goal["id"]
+
+    # Active project vs archived project
+    active_proj = client.post(
+        "/api/v1/projects",
+        json={"name": "Active API Project", "area_id": lavoro_id, "goal_id": goal_id},
+    ).json()
+    archived_proj = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "Archived Legacy Project",
+            "area_id": lavoro_id,
+            "goal_id": goal_id,
+            "is_archived": True,
+        },
+    ).json()
+
+    # Direct active task
+    t_direct = client.post(
+        "/api/v1/tasks",
+        json={"title": "Direct task", "goal_id": goal_id},
+    ).json()
+    # Task in active project (done)
+    t_proj_done = client.post(
+        "/api/v1/tasks",
+        json={"title": "Project done task", "project_id": active_proj["id"]},
+    ).json()
+    client.post(f"/api/v1/tasks/{t_proj_done['id']}/complete")
+    # Task linked BOTH directly and via active project (deduplicated)
+    t_both = client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Both direct & project",
+            "project_id": active_proj["id"],
+            "goal_id": goal_id,
+        },
+    ).json()
+    # Archived task linked directly (must be excluded)
+    t_archived = client.post(
+        "/api/v1/tasks",
+        json={"title": "Archived direct task", "goal_id": goal_id},
+    ).json()
+    arch_res = client.patch(f"/api/v1/tasks/{t_archived['id']}", json={"status": "archived"})
+    assert arch_res.status_code == 200
+    # Task inside archived project (must be excluded from counts & detail)
+    client.post(
+        "/api/v1/tasks",
+        json={"title": "Task in archived project", "project_id": archived_proj["id"]},
+    )
+
+    # Active habit + archived habit
+    h_active = client.post(
+        "/api/v1/habits",
+        json={
+            "title": "Code 1h daily",
+            "goal_id": goal_id,
+            "cadence_type": "daily",
+            "metric_type": "boolean",
+        },
+    ).json()
+    h_archived = client.post(
+        "/api/v1/habits",
+        json={"title": "Old habit", "goal_id": goal_id},
+    ).json()
+    client.patch(f"/api/v1/habits/{h_archived['id']}", json={"status": "archived"})
+
+    # Leisure item
+    leisure_res = client.post(
+        "/api/v1/leisure/items",
+        json={
+            "title": "Designing Data-Intensive Applications",
+            "category": "book",
+            "creator": "Martin Kleppmann",
+            "goal_id": goal_id,
+            "rating": 5,
+        },
+    )
+    assert leisure_res.status_code == 201
+    leisure = leisure_res.json()
+
+    # Check list counts exclude archived projects and archived tasks
+    goals_list = client.get("/api/v1/goals?year=2026").json()
+    listed = next(g for g in goals_list if g["id"] == goal_id)
+    assert listed["linked_projects_count"] == 1
+    assert listed["linked_tasks_count"] == 3  # t_direct, t_proj_done, t_both
+    assert listed["completed_tasks_count"] == 1
+
+    # Check GET /api/v1/goals/{goal_id}
+    detail_res = client.get(f"/api/v1/goals/{goal_id}")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["id"] == goal_id
+    assert detail["expected_outcome"] == "Deliver v2 API"
+    assert len(detail["linked_projects"]) == 1
+    assert detail["linked_projects"][0]["id"] == active_proj["id"]
+    assert detail["linked_projects"][0]["area_name"] == "Lavoro"
+    assert detail["linked_projects"][0]["area_slug"] is not None
+    assert detail["linked_projects"][0]["status"] == "active"
+    assert detail["linked_projects"][0]["tasks_total"] == 2
+    assert detail["linked_projects"][0]["tasks_done"] == 1
+
+    task_ids = {t["id"] for t in detail["linked_tasks"]}
+    assert task_ids == {t_direct["id"], t_proj_done["id"], t_both["id"]}
+    # Active tasks ordered before done tasks
+    assert detail["linked_tasks"][-1]["id"] == t_proj_done["id"]
+
+    assert len(detail["linked_habits"]) == 1
+    assert detail["linked_habits"][0]["id"] == h_active["id"]
+    assert detail["linked_habits"][0]["frequency_type"] == "daily"
+    assert isinstance(detail["linked_habits"][0]["current_streak"], int)
+
+    assert len(detail["linked_leisure_items"]) == 1
+    assert detail["linked_leisure_items"][0]["id"] == leisure["id"]
+    assert detail["linked_leisure_items"][0]["creator"] == "Martin Kleppmann"
+    assert detail["linked_leisure_items"][0]["rating"] == 5
+
+    # 404 on unknown goal
+    assert client.get("/api/v1/goals/00000000-0000-0000-0000-000000000000").status_code == 404
+
+    # Create a WikiEntityLink and verify DELETE cleans it up
+    note = WikiNote(path="goals/python.md", title="Python")
+    db_session.add(note)
+    db_session.flush()
+    import uuid as _uuid
+
+    link = WikiEntityLink(
+        note_path="goals/python.md",
+        entity_type="goal",
+        entity_id=_uuid.UUID(goal_id),
+    )
+    db_session.add(link)
+    db_session.commit()
+
+    del_res = client.delete(f"/api/v1/goals/{goal_id}")
+    assert del_res.status_code == 204
+    remaining_links = (
+        db_session.query(WikiEntityLink)
+        .filter(
+            WikiEntityLink.entity_type == "goal",
+            WikiEntityLink.entity_id == _uuid.UUID(goal_id),
+        )
+        .all()
+    )
+    assert remaining_links == []
