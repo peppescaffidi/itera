@@ -242,7 +242,7 @@ export interface QuarterUpdateIn {
 }
 
 export type GoalType = "milestone" | "habit";
-export type GoalStatus = "active" | "completed" | "paused";
+export type GoalStatus = "active" | "completed" | "partial" | "failed" | "paused";
 
 export interface SmartActionItem {
   id: string;
@@ -259,6 +259,8 @@ export interface GoalOut {
   area_name: string | null;
   title: string;
   description: string | null;
+  expected_outcome: string | null;
+  outcome_notes: string | null;
   goal_type: GoalType;
   priority_order: number;
   target_value: number | null;
@@ -274,6 +276,41 @@ export interface GoalOut {
   updated_at: string;
 }
 
+export interface GoalLinkedProjectOut {
+  id: string;
+  name: string;
+  area_id: string | null;
+  area_name: string | null;
+  area_slug: string | null;
+  status: string;
+  tasks_total: number;
+  tasks_done: number;
+}
+
+export interface GoalLinkedHabitOut {
+  id: string;
+  title: string;
+  status: string;
+  frequency_type: string;
+  current_streak: number;
+}
+
+export interface GoalLinkedLeisureOut {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  creator: string | null;
+  rating: number | null;
+}
+
+export interface GoalDetailOut extends GoalOut {
+  linked_projects: GoalLinkedProjectOut[];
+  linked_tasks: TaskOut[];
+  linked_habits: GoalLinkedHabitOut[];
+  linked_leisure_items: GoalLinkedLeisureOut[];
+}
+
 export interface GoalCreateIn {
   year?: number;
   annual_plan_id?: string;
@@ -281,6 +318,8 @@ export interface GoalCreateIn {
   area_id?: string | null;
   title: string;
   description?: string | null;
+  expected_outcome?: string | null;
+  outcome_notes?: string | null;
   goal_type?: GoalType;
   priority_order?: number;
   target_value?: number | null;
@@ -296,6 +335,8 @@ export interface GoalUpdateIn {
   area_id?: string | null;
   title?: string;
   description?: string | null;
+  expected_outcome?: string | null;
+  outcome_notes?: string | null;
   goal_type?: GoalType;
   priority_order?: number;
   target_value?: number | null;

@@ -18,6 +18,7 @@ import type {
   FocusAdvisorOut,
   FocusAdvisorRequestIn,
   GoalCreateIn,
+  GoalDetailOut,
   GoalOut,
   GoalQueryParams,
   GoalUpdateIn,
@@ -367,6 +368,9 @@ export const api = {
   // Goals (M1.2)
   getGoals: (params?: GoalQueryParams): Promise<GoalOut[]> =>
     request<GoalOut[]>(`/api/v1/goals${buildGoalQueryString(params)}`),
+
+  getGoalDetail: (id: string): Promise<GoalDetailOut> =>
+    request<GoalDetailOut>(`/api/v1/goals/${id}`),
 
   createGoal: (data: GoalCreateIn): Promise<GoalOut> =>
     request<GoalOut>("/api/v1/goals", {

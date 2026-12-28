@@ -3,7 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -13,8 +13,9 @@ from app.models.area import Area
 from app.models.goal import Goal
 from app.models.project import Project
 from app.models.task import Task
-from app.schemas.goal import GoalCreate, GoalOut, GoalUpdate
-from app.services.goals import build_goals_out, get_or_create_annual_plan
+from app.models.wiki import WikiEntityLink
+from app.schemas.goal import GoalCreate, GoalDetailOut, GoalOut, GoalStatusType, GoalUpdate
+from app.services.goals import build_goal_detail_out, build_goals_out, get_or_create_annual_plan
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -36,7 +37,7 @@ def list_goals(
     quarter_id: uuid.UUID | None = Query(default=None),
     area_id: uuid.UUID | None = Query(default=None),
     goal_type: str | None = Query(default=None),
-    status_filter: str | None = Query(default=None, alias="status"),
+    status_filter: GoalStatusType | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
 ) -> list[GoalOut]:
     """List goals with optional filters and linked project/task counts."""
@@ -58,6 +59,19 @@ def list_goals(
 
     goals = db.scalars(stmt).all()
     return build_goals_out(db, goals)
+
+
+@router.get("/{goal_id}", response_model=GoalDetailOut)
+def get_goal_detail(goal_id: uuid.UUID, db: Session = Depends(get_db)) -> GoalDetailOut:
+    """Get full goal details including active linked projects, tasks, habits, and leisure items."""
+    goal = db.scalar(
+        select(Goal)
+        .options(joinedload(Goal.quarter), joinedload(Goal.area))
+        .where(Goal.id == goal_id)
+    )
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return build_goal_detail_out(db, goal)
 
 
 @router.post("", response_model=GoalOut, status_code=status.HTTP_201_CREATED)
@@ -82,6 +96,8 @@ def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> GoalOut:
         area_id=payload.area_id,
         title=payload.title,
         description=payload.description,
+        expected_outcome=payload.expected_outcome,
+        outcome_notes=payload.outcome_notes,
         goal_type=payload.goal_type,
         priority_order=payload.priority_order,
         target_value=payload.target_value,
@@ -117,6 +133,10 @@ def update_goal(goal_id: uuid.UUID, payload: GoalUpdate, db: Session = Depends(g
         goal.title = payload.title
     if "description" in fields_set:
         goal.description = payload.description
+    if "expected_outcome" in fields_set:
+        goal.expected_outcome = payload.expected_outcome
+    if "outcome_notes" in fields_set:
+        goal.outcome_notes = payload.outcome_notes
     if "goal_type" in fields_set and payload.goal_type is not None:
         goal.goal_type = payload.goal_type
     if "priority_order" in fields_set and payload.priority_order is not None:
@@ -147,5 +167,11 @@ def delete_goal(goal_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
 
     db.execute(update(Project).where(Project.goal_id == goal_id).values(goal_id=None))
     db.execute(update(Task).where(Task.goal_id == goal_id).values(goal_id=None))
+    db.execute(
+        delete(WikiEntityLink).where(
+            WikiEntityLink.entity_type == "goal",
+            WikiEntityLink.entity_id == goal_id,
+        )
+    )
     db.delete(goal)
     db.commit()
