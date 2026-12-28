@@ -1,7 +1,7 @@
 import json
 import re
 import uuid
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.v1.settings import get_effective_ai_config
+from app.api.v1.weekly_reviews import _week_utc_bounds
 from app.core.database import get_db
 from app.models.leisure import LeisureCategory, LeisureItem, LeisureStatus
 from app.models.settings_ai import AIMessage
@@ -154,17 +155,34 @@ async def weekly_review_copilot(
     if review is None:
         raise HTTPException(status_code=404, detail="WeeklyReview not found")
 
-    week_start_dt = datetime.combine(review.week_start_date, time.min, tzinfo=UTC)
+    week_start_dt, week_end_dt = _week_utc_bounds(review.week_start_date)
     completed_tasks = db.scalars(
         select(Task)
         .where(
             Task.status == TaskStatus.DONE.value,
             Task.completed_at.is_not(None),
             Task.completed_at >= week_start_dt,
+            Task.completed_at < week_end_dt,
         )
         .order_by(Task.completed_at.desc())
         .limit(20)
     ).all()
+
+    prev_review = db.scalar(
+        select(WeeklyReview)
+        .where(WeeklyReview.week_start_date < review.week_start_date)
+        .order_by(WeeklyReview.week_start_date.desc())
+        .limit(1)
+    )
+    prev_goals_lines: list[str] = []
+    if prev_review and prev_review.weekly_goals:
+        for goal in prev_review.weekly_goals:
+            status_mark = "[x]" if goal.get("completed") else "[ ]"
+            line = f"- {status_mark} {goal.get('text', '')}"
+            if goal.get("notes"):
+                line += f" (Nota: {goal['notes']})"
+            prev_goals_lines.append(line)
+    prev_goals_str = "\n".join(prev_goals_lines) if prev_goals_lines else "Nessuno"
 
     chronic_tasks = db.scalars(
         select(Task)
@@ -195,7 +213,8 @@ async def weekly_review_copilot(
     user_prompt = (
         f"{context}\n\n"
         f"Task completati questa settimana ({len(completed_tasks)}): {completed_str}\n"
-        f"Task rimandati spesso: {chronic_str}\n\n"
+        f"Task rimandati spesso: {chronic_str}\n"
+        f"Obiettivi settimana precedente:\n{prev_goals_str}\n\n"
         "Genera una sintesi e bozze per went_well_draft, stop_doing_draft, start_doing_draft e "
         "2-3 suggested_weekly_goals."
     )

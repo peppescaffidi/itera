@@ -388,9 +388,118 @@ def test_mcp_weekly_review_full_flow(client):
     assert updated["status"] == "completed"
     assert updated["went_well"] == "Shipped MCP parity"
     assert updated["checklist_state"]["inbox_zero"] is True
+    first_completed_at = updated["completed_at"]
+    assert first_completed_at is not None
+
+    recompleted = _call_tool(
+        client,
+        token,
+        "update_weekly_review",
+        {"review_id": rid, "complete": True},
+    )
+    assert recompleted["completed_at"] == first_completed_at
 
     reviews = _call_tool(client, token, "get_weekly_review", {"action": "list"})
     assert any(r["id"] == rid for r in reviews)
+
+
+def test_mcp_weekly_review_future_week_rejected_and_goal_notes_targeted_update(client):
+    token = _create_pat(client)
+    future_ref = (date.today() + timedelta(days=14)).isoformat()
+
+    err_current = _call_tool_expect_error(
+        client,
+        token,
+        "get_weekly_review",
+        {"action": "current", "reference_date": future_ref},
+    )
+    assert "future week" in err_current.lower()
+
+    err_snapshot = _call_tool_expect_error(
+        client,
+        token,
+        "get_weekly_review",
+        {"action": "snapshot", "reference_date": future_ref},
+    )
+    assert "future week" in err_snapshot.lower()
+
+    review = _call_tool(client, token, "get_weekly_review", {"action": "current"})
+    rid = review["id"]
+
+    updated = _call_tool(
+        client,
+        token,
+        "update_weekly_review",
+        {
+            "review_id": rid,
+            "weekly_goals": [
+                {
+                    "id": "wg1",
+                    "text": "Ship parity",
+                    "completed": False,
+                    "notes": "Waiting on tests",
+                },
+                {"id": "wg2", "text": "Keep intact", "completed": True},
+            ],
+        },
+    )
+    assert updated["weekly_goals"][0]["notes"] == "Waiting on tests"
+
+    targeted = _call_tool(
+        client,
+        token,
+        "update_weekly_review",
+        {
+            "review_id": rid,
+            "goal_id": "wg1",
+            "goal_completed": True,
+            "goal_notes": "  All green  ",
+        },
+    )
+    assert targeted["weekly_goals"][0]["completed"] is True
+    assert targeted["weekly_goals"][0]["notes"] == "All green"
+    assert targeted["weekly_goals"][1]["completed"] is True
+
+    cleared = _call_tool(
+        client,
+        token,
+        "update_weekly_review",
+        {
+            "review_id": rid,
+            "goal_id": "wg1",
+            "clear_fields": ["goal_notes"],
+        },
+    )
+    assert cleared["weekly_goals"][0]["completed"] is True
+    assert cleared["weekly_goals"][0]["notes"] is None
+
+    err_missing = _call_tool_expect_error(
+        client,
+        token,
+        "update_weekly_review",
+        {"review_id": rid, "goal_id": "missing-id", "goal_completed": True},
+    )
+    assert "not found" in err_missing.lower()
+
+    err_combined = _call_tool_expect_error(
+        client,
+        token,
+        "update_weekly_review",
+        {
+            "review_id": rid,
+            "goal_id": "wg1",
+            "weekly_goals": [{"id": "wg1", "text": "X", "completed": True}],
+        },
+    )
+    assert "combine" in err_combined.lower() or "goal_id" in err_combined.lower()
+
+    err_no_goal_id = _call_tool_expect_error(
+        client,
+        token,
+        "update_weekly_review",
+        {"review_id": rid, "goal_completed": True},
+    )
+    assert "goal_id" in err_no_goal_id.lower()
 
 
 def test_mcp_wiki_notes_folders_and_entity_links(client):

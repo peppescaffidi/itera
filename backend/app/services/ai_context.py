@@ -17,13 +17,13 @@ from app.models.habit import (
     HabitStatus,
 )
 from app.models.leisure import LeisureCategory, LeisureItem, LeisureSource, LeisureStatus
-from app.services.user_settings import get_user_setting
 from app.models.task import Task, TaskStatus
 from app.models.weekly_review import WeeklyReview
 from app.schemas.habit import HabitOut
 from app.schemas.leisure import LeisureProfileOut, normalize_tags
 from app.services.calendar import compute_free_slots
 from app.services.habits import build_habits_out
+from app.services.user_settings import get_user_setting
 
 LEISURE_PROFILE_KEY = "leisure_profile"
 _AUTO_SYNCED_SOURCES = (LeisureSource.APPLE_PODCASTS.value, LeisureSource.SPOTIFY.value)
@@ -574,6 +574,7 @@ def build_gtd_context(
         if last_review.weekly_goals:
             goals_txt = "; ".join(
                 f"{'[x]' if g.get('completed') else '[ ]'} {g.get('text', '')}"
+                + (f" (Nota: {g['notes']})" if g.get("notes") else "")
                 for g in last_review.weekly_goals[:5]
             )
             lines.append(f"- Obiettivi settimana: {goals_txt}")

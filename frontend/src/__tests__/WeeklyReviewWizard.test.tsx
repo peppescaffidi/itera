@@ -20,6 +20,7 @@ vi.mock("@/lib/api", async () => {
       updateWeeklyReview: vi.fn(),
       completeWeeklyReview: vi.fn(),
       generateWeeklyReviewCopilot: vi.fn(),
+      patchWeeklyReviewGoal: vi.fn(),
       quickAddTask: vi.fn(),
     },
   };
@@ -306,5 +307,206 @@ describe("WeeklyReviewWizard", () => {
     expect(screen.getByText("6/7")).toBeInTheDocument();
     expect(screen.getByText("Allenamento")).toBeInTheDocument();
     expect(screen.getByText("2/3 volte")).toBeInTheDocument();
+  });
+
+  it("shows past-week live-tasks notice banner in Phase 2 and past-week summary label in Phase 3 when is_past_week is true", async () => {
+    vi.mocked(api.getWeeklyReviewSnapshot).mockResolvedValueOnce({
+      ...mockSnapshot,
+      is_past_week: true,
+    });
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase2Btn = await screen.findByRole("button", {
+      name: /vai alla fase 2/i,
+    });
+    fireEvent.click(phase2Btn);
+
+    expect(
+      await screen.findByText(/stato attuale/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/settimana passata \(2026-11-30\)/i)).toBeInTheDocument();
+
+    const phase3Btn = screen.getByRole("button", {
+      name: /fase 3 · post-revisione/i,
+    });
+    fireEvent.click(phase3Btn);
+
+    expect(
+      await screen.findByText(/4 attività completate nella settimana/i)
+    ).toBeInTheDocument();
+  });
+
+  it("checks off a previous week goal in Step 3 and calls api.patchWeeklyReviewGoal", async () => {
+    vi.mocked(api.getWeeklyReviewSnapshot).mockResolvedValue({
+      ...mockSnapshot,
+      previous_week_review_id: "wr-0",
+      previous_week_start_date: "2026-11-23",
+      previous_week_goals: [
+        { id: "pg-1", text: "Chiudere M1.1", completed: false, notes: null },
+      ],
+    });
+    vi.mocked(api.patchWeeklyReviewGoal).mockResolvedValueOnce({
+      ...mockReview,
+      id: "wr-0",
+      weekly_goals: [
+        { id: "pg-1", text: "Chiudere M1.1", completed: true, notes: null },
+      ],
+    });
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase3Btn = await screen.findByRole("button", {
+      name: /fase 3 · post-revisione/i,
+    });
+    fireEvent.click(phase3Btn);
+
+    expect(
+      await screen.findByText(/settimana del 2026-11-23/i)
+    ).toBeInTheDocument();
+
+    const goalCheckbox = screen.getByRole("checkbox", {
+      name: /chiudere m1\.1/i,
+    });
+    expect(goalCheckbox).not.toBeChecked();
+    fireEvent.click(goalCheckbox);
+
+    await waitFor(() => {
+      expect(api.patchWeeklyReviewGoal).toHaveBeenCalledWith("wr-0", "pg-1", {
+        completed: true,
+      });
+    });
+  });
+
+  it("adds and saves a note on a previous week goal in Step 3", async () => {
+    vi.mocked(api.getWeeklyReviewSnapshot).mockResolvedValue({
+      ...mockSnapshot,
+      previous_week_review_id: "wr-0",
+      previous_week_start_date: "2026-11-23",
+      previous_week_goals: [
+        { id: "pg-1", text: "Chiudere M1.1", completed: false, notes: null },
+      ],
+    });
+    vi.mocked(api.patchWeeklyReviewGoal).mockResolvedValueOnce({
+      ...mockReview,
+      id: "wr-0",
+      weekly_goals: [
+        {
+          id: "pg-1",
+          text: "Chiudere M1.1",
+          completed: false,
+          notes: "Rimandato per ferie",
+        },
+      ],
+    });
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase3Btn = await screen.findByRole("button", {
+      name: /fase 3 · post-revisione/i,
+    });
+    fireEvent.click(phase3Btn);
+
+    const addNoteBtn = await screen.findByRole("button", {
+      name: /aggiungi nota/i,
+    });
+    fireEvent.click(addNoteBtn);
+
+    const noteInput = screen.getByPlaceholderText(/aggiungi una nota/i);
+    fireEvent.change(noteInput, { target: { value: "Rimandato per ferie" } });
+
+    const saveNoteBtn = screen.getByRole("button", { name: /salva nota/i });
+    fireEvent.click(saveNoteBtn);
+
+    await waitFor(() => {
+      expect(api.patchWeeklyReviewGoal).toHaveBeenCalledWith("wr-0", "pg-1", {
+        notes: "Rimandato per ferie",
+      });
+    });
+  });
+
+  it("carries over an incomplete previous week goal into weeklyGoals and prevents duplicate carry-over", async () => {
+    vi.mocked(api.getWeeklyReviewSnapshot).mockResolvedValue({
+      ...mockSnapshot,
+      previous_week_review_id: "wr-0",
+      previous_week_goals: [
+        { id: "pg-1", text: "Chiudere M1.1", completed: false, notes: null },
+      ],
+    });
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase3Btn = await screen.findByRole("button", {
+      name: /fase 3 · post-revisione/i,
+    });
+    fireEvent.click(phase3Btn);
+
+    const carryOverBtn = await screen.findByRole("button", {
+      name: /riporta nella prossima settimana/i,
+    });
+    fireEvent.click(carryOverBtn);
+
+    // Goal should now appear in "Obiettivi della prossima settimana" (as a checkbox)
+    const checkboxes = screen.getAllByRole("checkbox", {
+      name: /chiudere m1\.1/i,
+    });
+    expect(checkboxes.length).toBe(2);
+
+    // Button should now show disabled "Già riportato"
+    const alreadyCarriedBtn = screen.getByRole("button", {
+      name: /già riportato/i,
+    });
+    expect(alreadyCarriedBtn).toBeDisabled();
+  });
+
+  it("adds a note to a next-week goal and includes notes when saving draft", async () => {
+    vi.mocked(api.updateWeeklyReview).mockResolvedValueOnce(mockReview);
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase3Btn = await screen.findByRole("button", {
+      name: /fase 3 · post-revisione/i,
+    });
+    fireEvent.click(phase3Btn);
+
+    const newGoalInput = await screen.findByPlaceholderText(
+      /aggiungi obiettivo della settimana/i
+    );
+    fireEvent.change(newGoalInput, { target: { value: "Pubblicare release" } });
+    fireEvent.submit(newGoalInput.closest("form")!);
+
+    expect(screen.getByText("Pubblicare release")).toBeInTheDocument();
+
+    const addNoteButtons = screen.getAllByRole("button", {
+      name: /aggiungi nota/i,
+    });
+    // Click the last "Aggiungi nota" button (belongs to the newly added next-week goal)
+    fireEvent.click(addNoteButtons[addNoteButtons.length - 1]);
+
+    const noteInput = screen.getByPlaceholderText(/aggiungi una nota/i);
+    fireEvent.change(noteInput, { target: { value: "Entro venerdì sera" } });
+
+    const saveNoteBtn = screen.getByRole("button", { name: /salva nota/i });
+    fireEvent.click(saveNoteBtn);
+
+    expect(screen.getByText("Entro venerdì sera")).toBeInTheDocument();
+
+    const saveDraftBtn = screen.getByRole("button", { name: /salva bozza/i });
+    fireEvent.click(saveDraftBtn);
+
+    await waitFor(() => {
+      expect(api.updateWeeklyReview).toHaveBeenCalledWith(
+        "wr-1",
+        expect.objectContaining({
+          weekly_goals: [
+            expect.objectContaining({
+              text: "Pubblicare release",
+              completed: false,
+              notes: "Entro venerdì sera",
+            }),
+          ],
+        })
+      );
+    });
   });
 });

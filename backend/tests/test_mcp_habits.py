@@ -452,7 +452,8 @@ def test_mcp_delete_habit_log_removes_target_entry_and_preserves_others(client, 
     token = _create_pat(client)
     ro_token = _create_pat(client, name="Readonly Habits MCP", scope="read")
     today = today_local()
-    yesterday = today - timedelta(days=1)
+    # Keep the surviving log inside the current ISO week even when run on Monday
+    health_log_date = today if today.weekday() == 0 else today - timedelta(days=1)
 
     habit = _call_tool(
         client,
@@ -472,7 +473,7 @@ def test_mcp_delete_habit_log_removes_target_entry_and_preserves_others(client, 
     # Insert an Apple Health log and an accidental manual log
     health_log = HabitLog(
         habit_id=uuid.UUID(habit_id),
-        log_date=yesterday,
+        log_date=health_log_date,
         log_type=HabitLogType.ENTRY.value,
         value=1.0,
         source=HabitLogSource.APPLE_HEALTH.value,

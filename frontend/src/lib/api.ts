@@ -81,6 +81,7 @@ import type {
   VisitResolveIn,
   VisitResolveOut,
   WebhookTokenRotateOut,
+  WeeklyGoalPatchIn,
   WeeklyReviewCopilotOut,
   WeeklyReviewOut,
   WeeklyReviewSnapshotOut,
@@ -415,6 +416,19 @@ export const api = {
     request<WeeklyReviewOut>(`/api/v1/weekly-reviews/${id}/complete`, {
       method: "POST",
     }),
+
+  patchWeeklyReviewGoal: (
+    reviewId: string,
+    goalId: string,
+    data: WeeklyGoalPatchIn
+  ): Promise<WeeklyReviewOut> =>
+    request<WeeklyReviewOut>(
+      `/api/v1/weekly-reviews/${reviewId}/goals/${goalId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }
+    ),
 
   // Google Calendar (M1.3)
   getCalendarStatus: (): Promise<CalendarStatusOut> =>

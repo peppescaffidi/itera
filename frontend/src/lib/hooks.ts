@@ -37,6 +37,7 @@ import type {
   TaskQueryParams,
   TaskUpdateIn,
   VisitResolveIn,
+  WeeklyGoalPatchIn,
   WeeklyReviewUpdateIn,
   WikiEntityType,
 } from "./types";
@@ -277,17 +278,61 @@ export function useUpdateWeeklyReview() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: WeeklyReviewUpdateIn }) =>
       api.updateWeeklyReview(id, data),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: queryKeys.weeklyReviews });
+      qc.invalidateQueries({
+        queryKey: queryKeys.weeklyReviewSnapshot(variables.id),
+      });
     },
   });
 }
 
 export function useCompleteWeeklyReview() {
+  const qc = useQueryClient();
   const invalidate = useInvalidateGtd();
   return useMutation({
     mutationFn: (id: string) => api.completeWeeklyReview(id),
-    onSuccess: () => invalidate(),
+    onSuccess: (_data, id) => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: queryKeys.weeklyReviews });
+      qc.invalidateQueries({
+        queryKey: queryKeys.weeklyReviewSnapshot(id),
+      });
+    },
+  });
+}
+
+export function usePatchWeeklyReviewGoal(snapshotReviewId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reviewId,
+      goalId,
+      data,
+    }: {
+      reviewId: string;
+      goalId: string;
+      data: WeeklyGoalPatchIn;
+    }) => api.patchWeeklyReviewGoal(reviewId, goalId, data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.weeklyReviews });
+      if (snapshotReviewId) {
+        qc.invalidateQueries({
+          queryKey: queryKeys.weeklyReviewSnapshot(snapshotReviewId),
+        });
+      }
+    },
+  });
+}
+
+export function useOpenWeeklyReviewByDate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (referenceDate?: string) =>
+      api.getCurrentWeeklyReview(referenceDate),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.weeklyReviews });
+    },
   });
 }
 
