@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/peppescaffidi/itera/compare/v1.3.0...v1.4.0) (2026-12-28)
+
+
+### Features
+
+* **goals:** add manual progress, markdown outcomes, partial/failed s… ([05606bc](https://github.com/peppescaffidi/itera/commit/05606bcd56ed057b8bda2e0a64fb3c118ae6b9d7))
+* **goals:** add manual progress, markdown outcomes, partial/failed statuses, and detail drawer ([41f33b1](https://github.com/peppescaffidi/itera/commit/41f33b19e33956b25208ce964cdd28c2d8ced262))
+
 ## [1.3.0](https://github.com/peppescaffidi/itera/compare/v1.2.0...v1.3.0) (2026-12-28)
 
 
