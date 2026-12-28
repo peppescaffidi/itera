@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/peppescaffidi/itera/compare/v1.1.2...v1.2.0) (2026-12-28)
+
+
+### Features
+
+* **weekly-review:** support past weekly reviews, editing history, an… ([a3355ff](https://github.com/peppescaffidi/itera/commit/a3355ff38cfbf39c29393f496c63e46d871e73f1))
+* **weekly-review:** support past weekly reviews, editing history, and goal notes ([bd1211e](https://github.com/peppescaffidi/itera/commit/bd1211ee0950470251cedd4887c29f6b16401e4b))
+
 ## [1.1.2](https://github.com/peppescaffidi/itera/compare/v1.1.1...v1.1.2) (2026-12-24)
 
 
