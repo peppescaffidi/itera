@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/peppescaffidi/itera/compare/v1.2.0...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* **wiki:** implement autosave functionality with user preference storage ([3535bff](https://github.com/peppescaffidi/itera/commit/3535bffa29053abab7651879f16caf96457c96d6))
+
 ## [1.2.0](https://github.com/peppescaffidi/itera/compare/v1.1.2...v1.2.0) (2026-12-28)
 
 
