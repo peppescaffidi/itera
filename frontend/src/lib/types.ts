@@ -358,6 +358,12 @@ export interface WeeklyGoalItem {
   id: string;
   text: string;
   completed: boolean;
+  notes?: string | null;
+}
+
+export interface WeeklyGoalPatchIn {
+  completed?: boolean;
+  notes?: string | null;
 }
 
 export interface WeeklyReviewOut {
@@ -423,6 +429,9 @@ export interface WeeklyReviewSnapshotOut {
   annual_goals: GoalOut[];
   completed_this_week_count: number;
   previous_week_goals: WeeklyGoalItem[];
+  previous_week_review_id?: string | null;
+  previous_week_start_date?: string | null;
+  is_past_week?: boolean;
   habit_summary?: WeeklyReviewHabitSummaryOut | null;
 }
 

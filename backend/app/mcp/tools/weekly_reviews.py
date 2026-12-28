@@ -25,7 +25,36 @@ from app.mcp.helpers import (
 )
 from app.mcp.instance import mcp_server
 from app.models.weekly_review import WeeklyReview, default_checklist_state
-from app.schemas.weekly_review import WeeklyGoalItem
+from app.schemas.weekly_review import WeeklyGoalItem, WeeklyGoalPatch
+
+
+def _validate_not_future_week(db: Any, week_start: Any) -> None:
+    """Reject weekly review creation/lookup for ISO weeks strictly in the future."""
+    if week_start > _monday_of_week(today_for_user(db)):
+        raise ToolError("Cannot create a weekly review for a future week")
+
+
+def _apply_single_goal_patch(
+    raw_goals: list[dict[str, Any]] | None,
+    goal_id: str,
+    patch: WeeklyGoalPatch,
+) -> list[dict[str, Any]]:
+    """Apply a validated WeeklyGoalPatch to a single goal item by id."""
+    fields_set = patch.model_fields_set
+    updated_goals: list[dict[str, Any]] = []
+    found = False
+    for raw_goal in raw_goals or []:
+        goal_dict = dict(raw_goal)
+        if goal_dict.get("id") == goal_id:
+            found = True
+            if "completed" in fields_set and patch.completed is not None:
+                goal_dict["completed"] = patch.completed
+            if "notes" in fields_set:
+                goal_dict["notes"] = patch.notes
+        updated_goals.append(goal_dict)
+    if not found:
+        raise ToolError(f"Weekly goal not found: {goal_id}")
+    return updated_goals
 
 
 @mcp_server.tool()
@@ -60,6 +89,7 @@ def get_weekly_review(
         if action == "current":
             ref = parse_date(reference_date, "reference_date") or today_for_user(db)
             week_start = _monday_of_week(ref)
+            _validate_not_future_week(db, week_start)
             review = db.scalar(
                 select(WeeklyReview).where(WeeklyReview.week_start_date == week_start)
             )
@@ -93,6 +123,7 @@ def get_weekly_review(
         else:
             ref = parse_date(reference_date, "reference_date") or today_for_user(db)
             week_start = _monday_of_week(ref)
+            _validate_not_future_week(db, week_start)
             review = db.scalar(
                 select(WeeklyReview).where(WeeklyReview.week_start_date == week_start)
             )
@@ -119,16 +150,44 @@ def update_weekly_review(
     stop_doing: str | None = None,
     start_doing: str | None = None,
     weekly_goals: list[dict[str, Any]] | None = None,
+    goal_id: str | None = None,
+    goal_completed: bool | None = None,
+    goal_notes: str | None = None,
     complete: bool = False,
     clear_fields: list[str] | None = None,
 ) -> dict[str, Any]:
     """Update a Weekly Review's checklist (merged), retrospective reflections (went_well,
-    stop_doing, start_doing), and weekly_goals ([{id, text, completed}]). Set complete=True
-    to mark the weekly review as completed.
+    stop_doing, start_doing), and weekly_goals ([{id, text, completed, notes?}]).
+    For targeted single-goal updates without resending all weekly_goals, pass goal_id with
+    goal_completed and/or goal_notes (or clear_fields=['goal_notes'] to clear notes).
+    Set complete=True to mark the weekly review as completed.
     """
     check_write_access()
     rid = require_uuid(review_id, "review_id")
-    to_clear = validate_clear_fields(clear_fields, {"went_well", "stop_doing", "start_doing"})
+    to_clear = validate_clear_fields(
+        clear_fields, {"went_well", "stop_doing", "start_doing", "goal_notes"}
+    )
+
+    if goal_id is not None and weekly_goals is not None:
+        raise ToolError("Cannot combine weekly_goals and goal_id in the same update")
+    if goal_id is None and (
+        goal_completed is not None or goal_notes is not None or "goal_notes" in to_clear
+    ):
+        raise ToolError("goal_id is required when updating goal_completed or goal_notes")
+
+    goal_patch: WeeklyGoalPatch | None = None
+    if goal_id is not None:
+        patch_kwargs: dict[str, Any] = {}
+        if goal_completed is not None:
+            patch_kwargs["completed"] = goal_completed
+        if "goal_notes" in to_clear:
+            patch_kwargs["notes"] = None
+        elif goal_notes is not None:
+            patch_kwargs["notes"] = goal_notes
+        try:
+            goal_patch = WeeklyGoalPatch(**patch_kwargs)
+        except ValidationError as exc:
+            raise ToolError(f"Invalid goal patch: {exc}") from exc
 
     with get_db_session() as db:
         review = db.get(WeeklyReview, rid)
@@ -159,10 +218,14 @@ def update_weekly_review(
             except ValidationError as exc:
                 raise ToolError(f"Invalid weekly_goals: {exc}") from exc
             review.weekly_goals = [g.model_dump() for g in validated_goals]
+        elif goal_id is not None and goal_patch is not None:
+            review.weekly_goals = _apply_single_goal_patch(
+                review.weekly_goals, goal_id, goal_patch
+            )
 
         if complete:
             review.status = "completed"
-            review.completed_at = datetime.now(UTC)
+            review.completed_at = review.completed_at or datetime.now(UTC)
 
         db.commit()
         db.refresh(review)

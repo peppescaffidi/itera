@@ -355,3 +355,103 @@ def test_alembic_upgrade_head_includes_m1_3_tables(tmp_path):
         "ai_messages",
     }.issubset(tables)
     engine.dispose()
+
+
+def test_weekly_review_copilot_bounds_and_previous_goals(client, db_session, monkeypatch):
+    from datetime import UTC
+
+    from app.models.task import Task, TaskStatus
+    from app.models.weekly_review import WeeklyReview, default_checklist_state
+    from app.providers.base import LLMResponse
+
+    prev_review = WeeklyReview(
+        week_start_date=date(2026, 3, 2),
+        status="completed",
+        checklist_state=default_checklist_state(),
+        weekly_goals=[
+            {
+                "id": "pg1",
+                "text": "Chiudere bilancio",
+                "completed": False,
+                "notes": "Rimandato per attesa commercialista",
+            },
+            {"id": "pg2", "text": "Aggiornare roadmap", "completed": True},
+        ],
+    )
+    target_review = WeeklyReview(
+        week_start_date=date(2026, 3, 9),
+        status="in_progress",
+        checklist_state=default_checklist_state(),
+        weekly_goals=[],
+    )
+    db_session.add_all([prev_review, target_review])
+    db_session.add_all(
+        [
+            Task(
+                title="Task nella settimana",
+                status=TaskStatus.DONE.value,
+                completed_at=datetime(2026, 3, 11, 10, 0, tzinfo=UTC),
+            ),
+            Task(
+                title="Task settimana successiva",
+                status=TaskStatus.DONE.value,
+                completed_at=datetime(2026, 3, 16, 0, 0, tzinfo=UTC),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    captured: dict[str, str] = {}
+
+    class FakeLLM:
+        async def generate(self, messages, temperature=0.3, json_mode=False):
+            captured["user_prompt"] = messages[-1].content
+            payload = (
+                '{"summary": "Ok", "went_well_draft": "Bene", '
+                '"stop_doing_draft": "Nulla", "start_doing_draft": "Test", '
+                '"suggested_weekly_goals": ["Goal 1"]}'
+            )
+            return LLMResponse(content=payload, provider="mock", model="mock-1")
+
+    monkeypatch.setattr(
+        "app.api.v1.ai._build_provider",
+        lambda _db: (FakeLLM(), {"temperature": 0.3}),
+    )
+
+    res = client.post(
+        "/api/v1/ai/weekly-review-copilot",
+        json={"review_id": str(target_review.id)},
+    )
+    assert res.status_code == 200
+    prompt = captured["user_prompt"]
+    assert "Task nella settimana" in prompt
+    assert "Task settimana successiva" not in prompt
+    assert "[ ] Chiudere bilancio (Nota: Rimandato per attesa commercialista)" in prompt
+    assert "[x] Aggiornare roadmap" in prompt
+
+
+def test_build_gtd_context_includes_weekly_goal_notes(db_session):
+    from app.models.weekly_review import WeeklyReview, default_checklist_state
+    from app.services.ai_context import build_gtd_context
+
+    review = WeeklyReview(
+        week_start_date=date(2026, 3, 9),
+        status="in_progress",
+        checklist_state=default_checklist_state(),
+        weekly_goals=[
+            {
+                "id": "g1",
+                "text": "Preparare demo",
+                "completed": False,
+                "notes": "Bloccato su staging",
+            },
+            {"id": "g2", "text": "Inviare report", "completed": True},
+        ],
+    )
+    db_session.add(review)
+    db_session.commit()
+
+    ctx = build_gtd_context(db_session, include_leisure=False)
+    assert "[ ] Preparare demo (Nota: Bloccato su staging)" in ctx
+    assert "[x] Inviare report" in ctx
+    assert "Inviare report (Nota:" not in ctx

@@ -181,6 +181,28 @@ describe("api client", () => {
     );
     const completed = await api.completeWeeklyReview("wr1");
     expect(completed.status).toBe("completed");
+
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: "wr1",
+          weekly_goals: [{ id: "g1", text: "Goal 1", completed: true, notes: "Ottimo" }],
+        }),
+        { status: 200 }
+      )
+    );
+    const patched = await api.patchWeeklyReviewGoal("wr1", "g1", {
+      completed: true,
+      notes: "Ottimo",
+    });
+    expect(patched.weekly_goals[0].notes).toBe("Ottimo");
+    expect(global.fetch).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/weekly-reviews/wr1/goals/g1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ completed: true, notes: "Ottimo" }),
+      })
+    );
   });
 
   it("supports calendar, AI settings, focus advisor, copilot, and AI chat endpoints", async () => {

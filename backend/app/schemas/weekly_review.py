@@ -2,16 +2,40 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.goal import GoalOut
 from app.schemas.task import TaskOut
+
+
+def _normalize_optional_notes(value: object) -> object:
+    """Trim string notes and collapse empty/whitespace-only strings to None."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return value
 
 
 class WeeklyGoalItem(BaseModel):
     id: str = Field(..., min_length=1)
     text: str = Field(..., min_length=1)
     completed: bool = False
+    notes: str | None = None
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _normalize_notes(cls, value: object) -> object:
+        return _normalize_optional_notes(value)
+
+
+class WeeklyGoalPatch(BaseModel):
+    completed: bool | None = None
+    notes: str | None = None
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _normalize_notes(cls, value: object) -> object:
+        return _normalize_optional_notes(value)
 
 
 class WeeklyReviewCurrentRequest(BaseModel):
@@ -83,4 +107,7 @@ class WeeklyReviewSnapshotOut(BaseModel):
     annual_goals: list[GoalOut] = Field(default_factory=list)
     completed_this_week_count: int = 0
     previous_week_goals: list[WeeklyGoalItem] = Field(default_factory=list)
+    previous_week_review_id: uuid.UUID | None = None
+    previous_week_start_date: date | None = None
+    is_past_week: bool = False
     habit_summary: WeeklyReviewHabitSummaryOut | None = None

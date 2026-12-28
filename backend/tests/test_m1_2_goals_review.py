@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from alembic.config import Config
@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, inspect
 
 from alembic import command
 from app.core.config import settings
+from app.models.task import Task, TaskStatus
 
 
 def _today() -> date:
@@ -251,6 +252,9 @@ def test_weekly_review_flow_snapshot_and_history(client):
     assert snap["completed_this_week_count"] >= 1
     assert len(snap["previous_week_goals"]) == 1
     assert snap["previous_week_goals"][0]["text"] == "Chiudere M1.1"
+    assert snap["previous_week_review_id"] == prev_review["id"]
+    assert snap["previous_week_start_date"] == prev_review["week_start_date"]
+    assert snap["is_past_week"] is False
 
     # Complete current review
     comp = client.post(f"/api/v1/weekly-reviews/{cur['id']}/complete").json()
@@ -262,6 +266,126 @@ def test_weekly_review_flow_snapshot_and_history(client):
     assert len(history) == 2
     assert history[0]["id"] == cur["id"]
     assert history[1]["id"] == prev_review["id"]
+
+
+def test_weekly_review_future_week_rejected(client):
+    today = _today()
+    future_ref = (today + timedelta(days=7)).isoformat()
+    res = client.post("/api/v1/weekly-reviews/current", json={"reference_date": future_ref})
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Cannot create a weekly review for a future week"
+
+
+def test_weekly_review_past_week_snapshot_bounds_and_metadata(client, db_session):
+    today = _today()
+    tz = ZoneInfo(settings.app_timezone)
+    last_week_ref = today - timedelta(days=7)
+    last_monday = last_week_ref - timedelta(days=last_week_ref.weekday())
+
+    # Create past week review (no earlier review exists)
+    past_review = client.post(
+        "/api/v1/weekly-reviews/current",
+        json={"reference_date": last_week_ref.isoformat()},
+    ).json()
+
+    # Task completed inside last week
+    past_done_dt = datetime.combine(last_monday + timedelta(days=2), time(12, 0), tzinfo=tz)
+    t_past = Task(
+        title="Done last week",
+        status=TaskStatus.DONE.value,
+        completed_at=past_done_dt.astimezone(UTC),
+    )
+    # Task completed this week (must NOT be counted in last week's snapshot)
+    t_now = Task(
+        title="Done this week",
+        status=TaskStatus.DONE.value,
+        completed_at=datetime.combine(today, time(12, 0), tzinfo=tz).astimezone(UTC),
+    )
+    db_session.add_all([t_past, t_now])
+    db_session.commit()
+
+    snap = client.get(f"/api/v1/weekly-reviews/{past_review['id']}/snapshot").json()
+    assert snap["completed_this_week_count"] == 1
+    assert snap["previous_week_review_id"] is None
+    assert snap["previous_week_start_date"] is None
+    assert snap["is_past_week"] is True
+
+
+def test_patch_weekly_review_goal_checkoff_notes_and_404s(client):
+    review = client.post("/api/v1/weekly-reviews/current").json()
+    client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}",
+        json={
+            "went_well": "Good focus",
+            "weekly_goals": [
+                {"id": "g1", "text": "First goal", "completed": False, "notes": "  initial  "},
+                {"id": "g2", "text": "Second goal", "completed": False},
+            ],
+        },
+    )
+
+    # Check off g1 and update notes (trimmed)
+    res1 = client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}/goals/g1",
+        json={"completed": True, "notes": "  Updated note  "},
+    )
+    assert res1.status_code == 200
+    body1 = res1.json()
+    assert body1["went_well"] == "Good focus"
+    g1 = next(g for g in body1["weekly_goals"] if g["id"] == "g1")
+    g2 = next(g for g in body1["weekly_goals"] if g["id"] == "g2")
+    assert g1["completed"] is True
+    assert g1["notes"] == "Updated note"
+    assert g2["completed"] is False
+    assert g2["notes"] is None
+
+    # Clear notes with whitespace-only string -> becomes None, completed remains True
+    res2 = client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}/goals/g1",
+        json={"notes": "   "},
+    )
+    assert res2.status_code == 200
+    g1_after = next(g for g in res2.json()["weekly_goals"] if g["id"] == "g1")
+    assert g1_after["completed"] is True
+    assert g1_after["notes"] is None
+
+    # Clear notes with explicit None
+    res3 = client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}/goals/g1",
+        json={"notes": "Keep me"},
+    )
+    assert res3.status_code == 200
+    res4 = client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}/goals/g1",
+        json={"notes": None},
+    )
+    assert res4.status_code == 200
+    g1_cleared = next(g for g in res4.json()["weekly_goals"] if g["id"] == "g1")
+    assert g1_cleared["notes"] is None
+
+    # 404 for unknown goal_id
+    res_missing_goal = client.patch(
+        f"/api/v1/weekly-reviews/{review['id']}/goals/nonexistent",
+        json={"completed": True},
+    )
+    assert res_missing_goal.status_code == 404
+
+    # 404 for unknown review_id
+    res_missing_review = client.patch(
+        "/api/v1/weekly-reviews/00000000-0000-0000-0000-000000000000/goals/g1",
+        json={"completed": True},
+    )
+    assert res_missing_review.status_code == 404
+
+
+def test_complete_weekly_review_preserves_completed_at(client, db_session):
+    review = client.post("/api/v1/weekly-reviews/current").json()
+    first = client.post(f"/api/v1/weekly-reviews/{review['id']}/complete").json()
+    assert first["completed_at"] is not None
+
+    second = client.post(f"/api/v1/weekly-reviews/{review['id']}/complete").json()
+    assert second["status"] == "completed"
+    assert second["completed_at"] == first["completed_at"]
 
 
 def test_alembic_upgrade_head_includes_m1_2_tables(tmp_path):

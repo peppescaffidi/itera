@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Brain,
   CheckCircle2,
   Flame,
+  Info,
   Mail,
   Plus,
   Save,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   useCompleteWeeklyReview,
+  usePatchWeeklyReviewGoal,
   useQuickAddTask,
   useUpdateWeeklyReview,
   useWeeklyReviewCopilot,
@@ -133,6 +135,50 @@ function habitStatusBadge(status: string): { label: string; className: string } 
   }
 }
 
+function InlineNoteEditor({
+  value,
+  onChange,
+  onSave,
+  onCancel,
+  isPending = false,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  isPending?: boolean;
+}) {
+  return (
+    <div className="mt-2 space-y-1.5">
+      <textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Aggiungi una nota..."
+        className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+      />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={isPending}
+          className="rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+        >
+          Salva nota
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={isPending}
+          className="rounded-md border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50"
+        >
+          Annulla
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function WeeklyReviewWizard({
   review,
   onReviewUpdated,
@@ -154,6 +200,19 @@ export function WeeklyReviewWizard({
   const [copilotResult, setCopilotResult] =
     useState<WeeklyReviewCopilotOut | null>(null);
 
+  // Step 3 inline note & previous-week goal state
+  const [editingPrevGoalId, setEditingPrevGoalId] = useState<string | null>(
+    null
+  );
+  const [prevGoalNoteDraft, setPrevGoalNoteDraft] = useState("");
+  const [editingNextGoalId, setEditingNextGoalId] = useState<string | null>(
+    null
+  );
+  const [nextGoalNoteDraft, setNextGoalNoteDraft] = useState("");
+  const [prevGoalOverrides, setPrevGoalOverrides] = useState<
+    Record<string, Partial<Pick<WeeklyGoalItem, "completed" | "notes">>>
+  >({});
+
   useEffect(() => {
     setWentWell(review.went_well ?? "");
     setStopDoing(review.stop_doing ?? "");
@@ -161,10 +220,27 @@ export function WeeklyReviewWizard({
     setWeeklyGoals(review.weekly_goals ?? []);
   }, [review]);
 
+  const prevReviewIdRef = useRef(review.id);
+
+  useEffect(() => {
+    if (prevReviewIdRef.current === review.id) return;
+    prevReviewIdRef.current = review.id;
+    setPhase(1);
+    setActiveStepIdx(0);
+    setCopilotResult(null);
+    setEditingPrevGoalId(null);
+    setPrevGoalNoteDraft("");
+    setEditingNextGoalId(null);
+    setNextGoalNoteDraft("");
+    setPrevGoalOverrides({});
+  }, [review.id]);
+
   const { data: snapshot, isLoading: snapshotLoading } =
     useWeeklyReviewSnapshot(review.id);
+  const isPastWeek = Boolean(snapshot?.is_past_week);
   const updateReview = useUpdateWeeklyReview();
   const completeReview = useCompleteWeeklyReview();
+  const patchGoal = usePatchWeeklyReviewGoal(review.id);
   const copilot = useWeeklyReviewCopilot();
   const quickAdd = useQuickAddTask();
   const { showToast } = useToast();
@@ -279,6 +355,78 @@ export function WeeklyReviewWizard({
       { id: `wg-${Date.now()}`, text: newWeeklyGoal.trim(), completed: false },
     ]);
     setNewWeeklyGoal("");
+  };
+
+  const handleTogglePrevGoal = async (goal: WeeklyGoalItem) => {
+    const prevReviewId = snapshot?.previous_week_review_id;
+    if (!prevReviewId) return;
+    const nextCompleted = !goal.completed;
+    setPrevGoalOverrides((prev) => ({
+      ...prev,
+      [goal.id]: { ...prev[goal.id], completed: nextCompleted },
+    }));
+    try {
+      await patchGoal.mutateAsync({
+        reviewId: prevReviewId,
+        goalId: goal.id,
+        data: { completed: nextCompleted },
+      });
+    } catch {
+      setPrevGoalOverrides((prev) => ({
+        ...prev,
+        [goal.id]: { ...prev[goal.id], completed: goal.completed },
+      }));
+      showToast("Errore nell'aggiornamento dell'obiettivo", "error");
+    }
+  };
+
+  const handleSavePrevGoalNote = async (goalId: string) => {
+    const prevReviewId = snapshot?.previous_week_review_id;
+    if (!prevReviewId) return;
+    const trimmed = prevGoalNoteDraft.trim() || null;
+    try {
+      await patchGoal.mutateAsync({
+        reviewId: prevReviewId,
+        goalId,
+        data: { notes: trimmed },
+      });
+      setPrevGoalOverrides((prev) => ({
+        ...prev,
+        [goalId]: { ...prev[goalId], notes: trimmed },
+      }));
+      setEditingPrevGoalId(null);
+      setPrevGoalNoteDraft("");
+    } catch {
+      showToast("Errore nel salvataggio della nota", "error");
+    }
+  };
+
+  const handleCarryOverGoal = (goal: WeeklyGoalItem) => {
+    const trimmedLower = goal.text.trim().toLowerCase();
+    if (
+      weeklyGoals.some((g) => g.text.trim().toLowerCase() === trimmedLower)
+    ) {
+      return;
+    }
+    const newId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `wg-${Date.now()}`;
+    setWeeklyGoals((prev) => [
+      ...prev,
+      { id: newId, text: goal.text, completed: false, notes: null },
+    ]);
+  };
+
+  const handleSaveNextGoalNote = (goalId: string) => {
+    const trimmed = nextGoalNoteDraft.trim() || null;
+    setWeeklyGoals((prev) =>
+      prev.map((item) =>
+        item.id === goalId ? { ...item, notes: trimmed } : item
+      )
+    );
+    setEditingNextGoalId(null);
+    setNextGoalNoteDraft("");
   };
 
   const getStepTasks = (key: keyof WeeklyReviewChecklistState): TaskOut[] => {
@@ -437,7 +585,22 @@ export function WeeklyReviewWizard({
 
       {/* PHASE 2: 9 Operational Steps */}
       {phase === 2 && (
-        <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
+        <div className="space-y-4">
+          {isPastWeek && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div>
+                <span className="font-semibold">
+                  Settimana passata ({review.week_start_date}):
+                </span>{" "}
+                le liste attività GTD qui sotto riflettono lo stato attuale
+                (live) dei tuoi task, mentre il conteggio completate e
+                l&apos;aderenza alle abitudini nella Fase 3 riflettono la
+                settimana selezionata.
+              </div>
+            </div>
+          )}
+          <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
           {/* Step Sidebar */}
           <div className="space-y-1 rounded-xl border border-zinc-200 bg-white p-2">
             {PHASE2_STEPS.map((step, idx) => {
@@ -587,6 +750,7 @@ export function WeeklyReviewWizard({
               </button>
             </div>
           </div>
+          </div>
         </div>
       )}
 
@@ -662,8 +826,10 @@ export function WeeklyReviewWizard({
                 Riepilogo settimana
               </div>
               <p className="mt-2 text-sm font-semibold text-zinc-900">
-                {snapshot?.completed_this_week_count ?? 0} attività completate
-                questa settimana
+                {snapshot?.completed_this_week_count ?? 0}{" "}
+                {isPastWeek
+                  ? "attività completate nella settimana"
+                  : "attività completate questa settimana"}
               </p>
             </div>
 
@@ -671,27 +837,124 @@ export function WeeklyReviewWizard({
               <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                 Obiettivi settimana precedente
               </div>
+              {snapshot?.previous_week_start_date && (
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Settimana del {snapshot.previous_week_start_date}
+                </p>
+              )}
               {snapshot?.previous_week_goals &&
               snapshot.previous_week_goals.length > 0 ? (
-                <ul className="mt-2 space-y-1 text-xs text-zinc-700">
-                  {snapshot.previous_week_goals.map((pg) => (
-                    <li key={pg.id} className="flex items-center gap-1.5">
-                      <span
-                        className={
-                          pg.completed
-                            ? "text-emerald-600"
-                            : "text-zinc-400"
-                        }
+                <ul className="mt-2 space-y-2.5 text-xs text-zinc-700">
+                  {snapshot.previous_week_goals.map((pg) => {
+                    const effectiveGoal: WeeklyGoalItem = {
+                      ...pg,
+                      ...prevGoalOverrides[pg.id],
+                    };
+                    const canPatch = Boolean(snapshot.previous_week_review_id);
+                    const isEditing = editingPrevGoalId === effectiveGoal.id;
+                    const alreadyCarried = weeklyGoals.some(
+                      (g) =>
+                        g.text.trim().toLowerCase() ===
+                        effectiveGoal.text.trim().toLowerCase()
+                    );
+                    const showCarryOver =
+                      !effectiveGoal.completed || Boolean(effectiveGoal.notes);
+
+                    return (
+                      <li
+                        key={effectiveGoal.id}
+                        className="rounded-lg border border-zinc-100 bg-zinc-50/50 p-2"
                       >
-                        {pg.completed ? "✓" : "○"}
-                      </span>
-                      <span
-                        className={pg.completed ? "line-through text-zinc-400" : ""}
-                      >
-                        {pg.text}
-                      </span>
-                    </li>
-                  ))}
+                        <div className="flex items-start justify-between gap-2">
+                          <label className="flex flex-1 cursor-pointer items-start gap-2">
+                            <input
+                              type="checkbox"
+                              checked={effectiveGoal.completed}
+                              disabled={!canPatch || patchGoal.isPending}
+                              onChange={() =>
+                                handleTogglePrevGoal(effectiveGoal)
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900 disabled:opacity-50"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span
+                                className={
+                                  effectiveGoal.completed
+                                    ? "line-through text-zinc-400"
+                                    : "text-zinc-800"
+                                }
+                              >
+                                {effectiveGoal.text}
+                              </span>
+                              {effectiveGoal.notes && (
+                                <p className="mt-0.5 text-[11px] text-zinc-500">
+                                  {effectiveGoal.notes}
+                                </p>
+                              )}
+                            </div>
+                          </label>
+                        </div>
+
+                        {!isEditing && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-5">
+                            {canPatch && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPrevGoalId(effectiveGoal.id);
+                                  setPrevGoalNoteDraft(
+                                    effectiveGoal.notes ?? ""
+                                  );
+                                }}
+                                className="text-[11px] font-medium text-zinc-500 hover:text-zinc-800 hover:underline"
+                              >
+                                {effectiveGoal.notes
+                                  ? "Modifica nota"
+                                  : "Aggiungi nota"}
+                              </button>
+                            )}
+                            {showCarryOver &&
+                              (alreadyCarried ? (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="text-[11px] font-medium text-zinc-400 cursor-not-allowed"
+                                >
+                                  Già riportato
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCarryOverGoal(effectiveGoal)
+                                  }
+                                  className="text-[11px] font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
+                                >
+                                  Riporta nella prossima settimana
+                                </button>
+                              ))}
+                          </div>
+                        )}
+
+                        {isEditing && (
+                          <div className="pl-5">
+                            <InlineNoteEditor
+                              value={prevGoalNoteDraft}
+                              onChange={setPrevGoalNoteDraft}
+                              onSave={() =>
+                                handleSavePrevGoalNote(effectiveGoal.id)
+                              }
+                              onCancel={() => {
+                                setEditingPrevGoalId(null);
+                                setPrevGoalNoteDraft("");
+                              }}
+                              isPending={patchGoal.isPending}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="mt-2 text-xs text-zinc-400">
@@ -845,43 +1108,88 @@ export function WeeklyReviewWizard({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
               Obiettivi della prossima settimana
             </h3>
-            <div className="space-y-1.5">
-              {weeklyGoals.map((wg) => (
-                <div
-                  key={wg.id}
-                  className="flex items-center justify-between gap-2 text-sm"
-                >
-                  <label className="flex flex-1 cursor-pointer items-center gap-2 text-zinc-800">
-                    <input
-                      type="checkbox"
-                      checked={wg.completed}
-                      onChange={() =>
-                        setWeeklyGoals((prev) =>
-                          prev.map((item) =>
-                            item.id === wg.id
-                              ? { ...item, completed: !item.completed }
-                              : item
-                          )
-                        )
-                      }
-                      className="h-4 w-4 rounded border-zinc-300 text-zinc-900"
-                    />
-                    <span className={wg.completed ? "line-through text-zinc-400" : ""}>
-                      {wg.text}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setWeeklyGoals((prev) => prev.filter((x) => x.id !== wg.id))
-                    }
-                    aria-label="Rimuovi obiettivo settimanale"
-                    className="rounded p-1 text-zinc-400 hover:text-red-600"
+            <div className="space-y-2">
+              {weeklyGoals.map((wg) => {
+                const isEditing = editingNextGoalId === wg.id;
+                return (
+                  <div
+                    key={wg.id}
+                    className="rounded-lg border border-zinc-100 bg-zinc-50/50 p-2 text-sm"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex flex-1 cursor-pointer items-start gap-2 text-zinc-800">
+                        <input
+                          type="checkbox"
+                          checked={wg.completed}
+                          onChange={() =>
+                            setWeeklyGoals((prev) =>
+                              prev.map((item) =>
+                                item.id === wg.id
+                                  ? { ...item, completed: !item.completed }
+                                  : item
+                              )
+                            )
+                          }
+                          className="mt-1 h-4 w-4 rounded border-zinc-300 text-zinc-900"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={
+                              wg.completed ? "line-through text-zinc-400" : ""
+                            }
+                          >
+                            {wg.text}
+                          </span>
+                          {wg.notes && (
+                            <p className="mt-0.5 text-xs text-zinc-500">
+                              {wg.notes}
+                            </p>
+                          )}
+                        </div>
+                      </label>
+                      <div className="flex items-center gap-1">
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNextGoalId(wg.id);
+                              setNextGoalNoteDraft(wg.notes ?? "");
+                            }}
+                            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+                          >
+                            {wg.notes ? "Modifica nota" : "Aggiungi nota"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWeeklyGoals((prev) =>
+                              prev.filter((x) => x.id !== wg.id)
+                            )
+                          }
+                          aria-label="Rimuovi obiettivo settimanale"
+                          className="rounded p-1 text-zinc-400 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {isEditing && (
+                      <div className="pl-6">
+                        <InlineNoteEditor
+                          value={nextGoalNoteDraft}
+                          onChange={setNextGoalNoteDraft}
+                          onSave={() => handleSaveNextGoalNote(wg.id)}
+                          onCancel={() => {
+                            setEditingNextGoalId(null);
+                            setNextGoalNoteDraft("");
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <form onSubmit={handleAddWeeklyGoal} className="flex gap-2">
