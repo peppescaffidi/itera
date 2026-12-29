@@ -7,13 +7,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.task import TaskOut
 
 GoalType = Literal["milestone", "habit"]
-GoalStatusType = Literal["active", "completed", "partial", "failed", "paused"]
+GoalStatusType = Literal["active", "completed", "partial", "failed", "paused", "someday"]
 
 
 class SmartActionItem(BaseModel):
     id: str = Field(..., min_length=1)
     text: str = Field(..., min_length=1)
     completed: bool = False
+    due_date: date | None = None
+    estimated_hours: float | None = Field(default=None, ge=0)
+    is_specific_measurable: bool | None = None
+    is_realistic: bool | None = None
+    linked_task_id: uuid.UUID | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class GoalCreate(BaseModel):
@@ -27,6 +34,7 @@ class GoalCreate(BaseModel):
     area_id: uuid.UUID | None = None
     goal_type: GoalType = "milestone"
     priority_order: int = 0
+    is_domino: bool = False
     target_value: float | None = None
     current_value: float = Field(default=0.0, ge=0)
     unit: str | None = Field(default=None, max_length=64)
@@ -52,6 +60,7 @@ class GoalUpdate(BaseModel):
     area_id: uuid.UUID | None = None
     goal_type: GoalType | None = None
     priority_order: int | None = None
+    is_domino: bool | None = None
     target_value: float | None = None
     current_value: float | None = Field(default=None, ge=0)
     unit: str | None = Field(default=None, max_length=64)
@@ -85,6 +94,7 @@ class GoalOut(BaseModel):
     outcome_notes: str | None = None
     goal_type: str
     priority_order: int
+    is_domino: bool = False
     target_value: float | None = None
     current_value: float
     unit: str | None = None
@@ -131,3 +141,16 @@ class GoalDetailOut(GoalOut):
     linked_tasks: list[TaskOut] = Field(default_factory=list)
     linked_habits: list[GoalLinkedHabitOut] = Field(default_factory=list)
     linked_leisure_items: list[GoalLinkedLeisureOut] = Field(default_factory=list)
+
+
+class GoalReorderRequest(BaseModel):
+    goal_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class SmartActionLinkTaskRequest(BaseModel):
+    task_id: uuid.UUID | None = None
+
+
+class SmartActionLinkTaskOut(BaseModel):
+    goal: GoalDetailOut
+    task: TaskOut

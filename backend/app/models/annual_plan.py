@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
+    Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -57,6 +59,22 @@ class AnnualPlan(TenantScopedMixin, Base):
     principles: Mapped[str | None] = mapped_column(Text, nullable=True)
     mission: Mapped[str | None] = mapped_column(Text, nullable=True)
     year_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    wishes: Mapped[list[dict[str, Any]]] = mapped_column(JSON_TYPE, nullable=False, default=list)
+    retrospective_areas: Mapped[dict[str, Any]] = mapped_column(
+        JSON_TYPE, nullable=False, default=dict
+    )
+    top_lessons: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False, default=list)
+    obstacles: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON_TYPE, nullable=False, default=list
+    )
+    anti_failure_rule: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE, nullable=True, default=None
+    )
+    principles_list: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False, default=list)
+    non_negotiables: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON_TYPE, nullable=False, default=list
+    )
+    guidelines: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -95,6 +113,24 @@ class Quarter(TenantScopedMixin, Base):
     quarter_number: Mapped[int] = mapped_column(Integer, nullable=False)
     theme: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    primary_goal_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "goals.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_quarters_primary_goal_id",
+        ),
+        nullable=True,
+    )
+    micro_goals: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON_TYPE, nullable=False, default=list
+    )
+    weekly_hours_budget: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    quarterly_review: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON_TYPE, nullable=True, default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -103,4 +139,8 @@ class Quarter(TenantScopedMixin, Base):
     )
 
     annual_plan: Mapped[AnnualPlan] = relationship("AnnualPlan", back_populates="quarters")
-    goals: Mapped[list[Goal]] = relationship("Goal", back_populates="quarter")
+    goals: Mapped[list[Goal]] = relationship(
+        "Goal",
+        back_populates="quarter",
+        foreign_keys="Goal.quarter_id",
+    )

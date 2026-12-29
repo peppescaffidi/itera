@@ -16,6 +16,7 @@ from app.models.task import Task, TaskStatus
 from app.schemas.location_base import ResolvedLocationOut
 from app.schemas.place import PlaceSummaryOut, derive_monogram
 from app.schemas.task import RecurrenceRule, TaskOut
+from app.services.goal_sync import sync_goal_smart_actions_for_task
 from app.services.habits import remove_habit_logs_on_task_reopen, sync_habit_logs_on_task_done
 from app.services.recurrence import compute_next_occurrence
 
@@ -162,7 +163,11 @@ def resolve_task_location(
 
 
 def mark_task_done(
-    db: Session, task: Task, *, reference_date: date | None = None
+    db: Session,
+    task: Task,
+    *,
+    reference_date: date | None = None,
+    sync_smart_actions: bool = True,
 ) -> Task | None:
     """Mark a task as done and spawn its next recurring occurrence if configured."""
     if task.status == TaskStatus.DONE.value:
@@ -172,6 +177,8 @@ def mark_task_done(
     task.completed_at = datetime.now(UTC)
 
     sync_habit_logs_on_task_done(db, task, reference_date=reference_date or today_local())
+    if sync_smart_actions:
+        sync_goal_smart_actions_for_task(db, task)
 
     next_task: Task | None = None
     if task.recurrence_rule is not None:
@@ -210,7 +217,9 @@ def mark_task_done(
     return next_task
 
 
-def reopen_task(db: Session, task: Task) -> uuid.UUID | None:
+def reopen_task(
+    db: Session, task: Task, *, sync_smart_actions: bool = True
+) -> uuid.UUID | None:
     """Reopen a done task back to active/inbox and return latest uncompleted child ID if any."""
     has_context = (
         task.area_id is not None
@@ -223,6 +232,8 @@ def reopen_task(db: Session, task: Task) -> uuid.UUID | None:
     task.completed_at = None
 
     remove_habit_logs_on_task_reopen(db, task)
+    if sync_smart_actions:
+        sync_goal_smart_actions_for_task(db, task)
 
     active_child = db.scalar(
         select(Task)

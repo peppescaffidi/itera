@@ -414,8 +414,8 @@ def test_alembic_upgrade_head_includes_m1_2_tables(tmp_path):
     assert "outcome_notes" in goal_cols
     engine.dispose()
 
-    # Verify clean downgrade -1 and re-upgrade head
-    command.downgrade(cfg, "-1")
+    # Verify clean downgrade below 0013 and re-upgrade head
+    command.downgrade(cfg, "0012_local_user_scoping")
     engine_down = create_engine(db_url)
     goal_cols_down = {col["name"] for col in inspect(engine_down).get_columns("goals")}
     assert "expected_outcome" not in goal_cols_down

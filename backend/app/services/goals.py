@@ -3,7 +3,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.extensions import get_task_query_options
@@ -23,7 +23,7 @@ from app.schemas.goal import (
     SmartActionItem,
 )
 from app.services.habits import build_habits_out
-from app.services.task_completion import to_task_out
+from app.services.task_completion import mark_task_done, reopen_task, to_task_out
 
 
 def get_or_create_annual_plan(db: Session, year: int) -> AnnualPlan:
@@ -115,6 +115,7 @@ def build_goals_out(db: Session, goals: Sequence[Goal]) -> list[GoalOut]:
                 outcome_notes=goal.outcome_notes,
                 goal_type=goal.goal_type,
                 priority_order=goal.priority_order,
+                is_domino=goal.is_domino,
                 target_value=goal.target_value,
                 current_value=goal.current_value,
                 unit=goal.unit,
@@ -248,3 +249,61 @@ def build_goal_detail_out(db: Session, goal: Goal) -> GoalDetailOut:
         linked_habits=linked_habits,
         linked_leisure_items=linked_leisure_items,
     )
+
+
+def enforce_domino_uniqueness(
+    db: Session, annual_plan_id: uuid.UUID, domino_goal_id: uuid.UUID
+) -> None:
+    """Ensure only one goal per annual plan has is_domino=True."""
+    db.execute(
+        update(Goal)
+        .where(
+            Goal.annual_plan_id == annual_plan_id,
+            Goal.id != domino_goal_id,
+            Goal.is_domino.is_(True),
+        )
+        .values(is_domino=False)
+    )
+
+
+def sync_smart_action_tasks_on_goal_update(
+    db: Session,
+    old_actions: list[dict],
+    new_actions: list[SmartActionItem],
+) -> list[dict]:
+    """Normalize timestamps on smart_actions and sync linked Tasks when completed toggles."""
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    old_by_id = {str(a.get("id")): a for a in (old_actions or [])}
+    serialized: list[dict] = []
+
+    for action in new_actions:
+        prev = old_by_id.get(action.id)
+        if action.created_at is None:
+            if prev is not None and prev.get("created_at") is not None:
+                prev_parsed = SmartActionItem.model_validate(prev)
+                action = action.model_copy(update={"created_at": prev_parsed.created_at or now})
+            else:
+                action = action.model_copy(update={"created_at": now})
+
+        prev_completed = bool(prev.get("completed", False)) if prev else None
+        prev_text = prev.get("text") if prev else None
+        if action.updated_at is None or (
+            prev is not None and (prev_completed != action.completed or prev_text != action.text)
+        ):
+            action = action.model_copy(update={"updated_at": now})
+
+        if action.linked_task_id is not None and (
+            prev is None or prev_completed != action.completed
+        ):
+            task = db.get(Task, action.linked_task_id)
+            if task is not None and task.status != TaskStatus.ARCHIVED.value:
+                if action.completed and task.status != TaskStatus.DONE.value:
+                    mark_task_done(db, task, sync_smart_actions=False)
+                elif not action.completed and task.status == TaskStatus.DONE.value:
+                    reopen_task(db, task, sync_smart_actions=False)
+
+        serialized.append(action.model_dump(mode="json"))
+
+    return serialized
