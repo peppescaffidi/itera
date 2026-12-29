@@ -607,7 +607,11 @@ describe("GoalsPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /5\. anno su una pagina/i })
     );
-    expect(screen.getByText("Analizza il mio piano 2026")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Il mio anno 2026 su una pagina")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Costruire con costanza")).toBeInTheDocument();
+    expect(screen.getByText("Mission definita")).toBeInTheDocument();
   });
 
   it("supports 1-click Task link from SMART action, Domino toggle, reorder, and Someday shelf", async () => {
