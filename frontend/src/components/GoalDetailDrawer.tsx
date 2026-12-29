@@ -35,7 +35,6 @@ import {
 import type {
   GoalOut,
   GoalStatus,
-  SmartActionItem,
   TaskOut,
 } from "@/lib/types";
 import { CompactMarkdownEditor } from "./markdown/CompactMarkdownEditor";
@@ -75,7 +74,6 @@ export function GoalDetailDrawer({
     null
   );
   const [draftMarkdown, setDraftMarkdown] = useState("");
-  const [newActionText, setNewActionText] = useState("");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskOut | null>(null);
@@ -154,52 +152,6 @@ export function GoalDetailDrawer({
       onClose();
     } catch {
       showToast("Errore durante l'eliminazione", "error");
-    }
-  };
-
-  const handleToggleSmartAction = async (actionId: string) => {
-    if (!detail) return;
-    const updated: SmartActionItem[] = detail.smart_actions.map((a) =>
-      a.id === actionId ? { ...a, completed: !a.completed } : a
-    );
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-    } catch {
-      showToast("Errore nell'aggiornamento azione SMART", "error");
-    }
-  };
-
-  const handleAddSmartAction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!detail || !newActionText.trim()) return;
-    const updated: SmartActionItem[] = [
-      ...detail.smart_actions,
-      { id: `sa-${Date.now()}`, text: newActionText.trim(), completed: false },
-    ];
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-      setNewActionText("");
-    } catch {
-      showToast("Errore nell'aggiunta azione SMART", "error");
-    }
-  };
-
-  const handleRemoveSmartAction = async (actionId: string) => {
-    if (!detail) return;
-    const updated = detail.smart_actions.filter((a) => a.id !== actionId);
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-    } catch {
-      showToast("Errore nella rimozione azione SMART", "error");
     }
   };
 

@@ -878,6 +878,9 @@ def delete_goal(goal_id: str, confirm: bool = False) -> dict[str, Any]:
         db.execute(update(Project).where(Project.goal_id == gid).values(goal_id=None))
         db.execute(update(Task).where(Task.goal_id == gid).values(goal_id=None))
         db.execute(
+            update(Quarter).where(Quarter.primary_goal_id == gid).values(primary_goal_id=None)
+        )
+        db.execute(
             delete(WikiEntityLink).where(
                 WikiEntityLink.entity_type == "goal",
                 WikiEntityLink.entity_id == gid,
