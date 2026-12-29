@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0](https://github.com/peppescaffidi/itera/compare/v1.4.0...v1.5.0) (2026-12-29)
+
+
+### Features
+
+* **frontend:** add 5-tab goal setting framework, Step 9 focus, and AI coach draft apply ([fce1100](https://github.com/peppescaffidi/itera/commit/fce110006dc76f8fe3cfcad20f0bd279bdca39a3))
+* **goals:** add 4-phase goal setting framework backend, sync, and migration ([7ac2b57](https://github.com/peppescaffidi/itera/commit/7ac2b57a71e3d323935b68b5135ae1c1e09b17b2))
+* **mcp,ai:** add goal framework MCP parity and internal AI coach with draft apply ([8f101be](https://github.com/peppescaffidi/itera/commit/8f101be5521a3450072931a95c286afa3fd0beec))
+
+
+### Bug Fixes
+
+* **test:** assert OnePagerTab content after removing Learnn AI prompt section ([e522e8f](https://github.com/peppescaffidi/itera/commit/e522e8f96de746957ba5fe27c20f2773a23cab64))
+
+
+### Refactoring
+
+* **tests:** update button label in GoalsPage tests and remove unused AI prompt section ([b33a206](https://github.com/peppescaffidi/itera/commit/b33a20639d2b8d6e6084e8077d749e0105140365))
+
 ## [1.4.0](https://github.com/peppescaffidi/itera/compare/v1.3.0...v1.4.0) (2026-12-28)
 
 
