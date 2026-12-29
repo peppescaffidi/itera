@@ -228,26 +228,140 @@ export interface RetrospectiveData {
   other: string;
 }
 
+export interface WishItem {
+  id: string;
+  text: string;
+  motivation: number;
+  plus_one?: string | null;
+}
+
+export interface RetrospectiveAreaEntry {
+  rating?: number | null;
+  went_well?: string | null;
+  went_wrong?: string | null;
+  lesson?: string | null;
+}
+
+export interface ObstacleItem {
+  id: string;
+  title: string;
+  trigger?: string | null;
+  countermeasure?: string | null;
+  tool?: string | null;
+}
+
+export interface AntiFailureDayItem {
+  day: number;
+  respected?: boolean | null;
+  note?: string | null;
+}
+
+export interface AntiFailureRule {
+  rule: string;
+  start_date?: string | null;
+  days: AntiFailureDayItem[];
+}
+
+export interface NonNegotiableHabitSummary {
+  id: string;
+  title: string;
+  current_streak: number;
+  adherence_30d: number;
+  today_status: string;
+}
+
+export interface NonNegotiableItem {
+  id: string;
+  rule: string;
+  area_id?: string | null;
+  reason?: string | null;
+  habit_id?: string | null;
+  habit_summary?: NonNegotiableHabitSummary | null;
+}
+
+export interface AnnualGuidelines {
+  work?: string | null;
+  emotional?: string | null;
+  finances?: string | null;
+  health?: string | null;
+}
+
+export interface MicroGoalItem {
+  id: string;
+  text: string;
+  metric?: string | null;
+  completed: boolean;
+}
+
+export interface QuarterlyGoalAssessment {
+  goal_id: string;
+  outcome: "achieved" | "partial" | "missed";
+  obstacles?: string | null;
+  next_action?: string | null;
+  moved_to_quarter?: number | null;
+  moved_to_someday?: boolean;
+}
+
+export interface QuarterlyReviewData {
+  status: "draft" | "completed";
+  completed_at?: string | null;
+  free_writing?: string | null;
+  goal_assessments: QuarterlyGoalAssessment[];
+  wins: string[];
+  challenges: string[];
+  feelings_and_title_check?: string | null;
+  mentors_and_vision?: string | null;
+}
+
+export interface QuarterlyReviewUpdateIn extends QuarterlyReviewData {
+  apply_goal_moves?: boolean;
+}
+
 export interface QuarterOut {
   id: string;
   annual_plan_id: string;
   quarter_number: number;
   theme: string | null;
   notes: string | null;
+  primary_goal_id?: string | null;
+  micro_goals?: MicroGoalItem[];
+  weekly_hours_budget?: number | null;
+  review_date?: string | null;
+  quarterly_review?: QuarterlyReviewData | null;
+  total_smart_hours?: number;
+  weekly_hours_needed?: number;
+  goals_count?: number;
 }
 
 export interface QuarterUpdateIn {
   theme?: string | null;
   notes?: string | null;
+  primary_goal_id?: string | null;
+  micro_goals?: MicroGoalItem[] | null;
+  weekly_hours_budget?: number | null;
+  review_date?: string | null;
 }
 
 export type GoalType = "milestone" | "habit";
-export type GoalStatus = "active" | "completed" | "partial" | "failed" | "paused";
+export type GoalStatus =
+  | "active"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "paused"
+  | "someday";
 
 export interface SmartActionItem {
   id: string;
   text: string;
   completed: boolean;
+  due_date?: string | null;
+  estimated_hours?: number | null;
+  is_specific_measurable?: boolean | null;
+  is_realistic?: boolean | null;
+  linked_task_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface GoalOut {
@@ -263,6 +377,7 @@ export interface GoalOut {
   outcome_notes: string | null;
   goal_type: GoalType;
   priority_order: number;
+  is_domino?: boolean;
   target_value: number | null;
   current_value: number;
   unit: string | null;
@@ -322,6 +437,7 @@ export interface GoalCreateIn {
   outcome_notes?: string | null;
   goal_type?: GoalType;
   priority_order?: number;
+  is_domino?: boolean;
   target_value?: number | null;
   current_value?: number;
   unit?: string | null;
@@ -339,12 +455,18 @@ export interface GoalUpdateIn {
   outcome_notes?: string | null;
   goal_type?: GoalType;
   priority_order?: number;
+  is_domino?: boolean;
   target_value?: number | null;
   current_value?: number;
   unit?: string | null;
   deadline?: string | null;
   smart_actions?: SmartActionItem[];
   status?: GoalStatus;
+}
+
+export interface SmartActionLinkTaskOut {
+  goal: GoalDetailOut;
+  task: TaskOut;
 }
 
 export interface GoalQueryParams {
@@ -359,11 +481,19 @@ export interface AnnualPlanOut {
   id: string;
   year: number;
   vision_3_5y: string | null;
-  retrospective: RetrospectiveData;
+  retrospective: RetrospectiveData | Record<string, string>;
   money_no_object: string | null;
   principles: string | null;
   mission: string | null;
   year_title: string | null;
+  wishes?: WishItem[];
+  retrospective_areas?: Record<string, RetrospectiveAreaEntry>;
+  top_lessons?: string[];
+  obstacles?: ObstacleItem[];
+  anti_failure_rule?: AntiFailureRule | null;
+  principles_list?: string[];
+  non_negotiables?: NonNegotiableItem[];
+  guidelines?: AnnualGuidelines;
   quarters: QuarterOut[];
   goals: GoalOut[];
   created_at: string;
@@ -372,11 +502,57 @@ export interface AnnualPlanOut {
 
 export interface AnnualPlanUpdateIn {
   vision_3_5y?: string | null;
-  retrospective?: Partial<RetrospectiveData>;
+  retrospective?: Partial<RetrospectiveData> | Record<string, string>;
   money_no_object?: string | null;
   principles?: string | null;
   mission?: string | null;
   year_title?: string | null;
+  wishes?: WishItem[];
+  retrospective_areas?: Record<string, RetrospectiveAreaEntry>;
+  top_lessons?: string[];
+  obstacles?: ObstacleItem[];
+  anti_failure_rule?: AntiFailureRule | null;
+  principles_list?: string[];
+  non_negotiables?: NonNegotiableItem[];
+  guidelines?: AnnualGuidelines;
+}
+
+export interface OnePagerChecklistItem {
+  key: string;
+  label: string;
+  done: boolean;
+  missing_detail?: string | null;
+}
+
+export interface OnePagerQuarterActionItem {
+  goal_id: string;
+  goal_title: string;
+  is_domino: boolean;
+  action: SmartActionItem;
+}
+
+export interface OnePagerOut {
+  year: number;
+  year_title: string | null;
+  mission: string | null;
+  vision_3_5y: string | null;
+  money_no_object: string | null;
+  quarters: QuarterOut[];
+  active_quarter_number: number;
+  domino_goal: GoalOut | null;
+  goals: GoalOut[];
+  someday_goals: GoalOut[];
+  active_quarter_actions: OnePagerQuarterActionItem[];
+  top_lessons: string[];
+  obstacles: ObstacleItem[];
+  anti_failure_rule: AntiFailureRule | null;
+  principles_list: string[];
+  non_negotiables: NonNegotiableItem[];
+  guidelines: AnnualGuidelines;
+  if_plan_fails: Record<string, unknown>;
+  readiness_checklist: OnePagerChecklistItem[];
+  learnn_ai_prompt: string;
+  markdown: string;
 }
 
 export type WeeklyReviewStatus = "in_progress" | "completed";
@@ -456,6 +632,32 @@ export interface WeeklyReviewHabitSummaryOut {
   items: WeeklyReviewHabitItemOut[];
 }
 
+export interface ActiveQuarterSmartActionOut {
+  goal_id: string;
+  goal_title: string;
+  is_domino: boolean;
+  action: SmartActionItem;
+  is_stale: boolean;
+}
+
+export interface ActiveQuarterFocusOut {
+  year: number;
+  quarter_number: number;
+  quarter_id: string;
+  theme: string | null;
+  notes: string | null;
+  review_date: string | null;
+  domino_goal: GoalOut | null;
+  primary_goal: GoalOut | null;
+  micro_goals: MicroGoalItem[];
+  smart_actions: ActiveQuarterSmartActionOut[];
+  stale_actions_count: number;
+  total_smart_hours: number;
+  weekly_hours_needed: number;
+  weekly_hours_budget: number | null;
+  anti_failure_rule: AntiFailureRule | null;
+}
+
 export interface WeeklyReviewSnapshotOut {
   review_id: string;
   week_start_date: string;
@@ -474,6 +676,7 @@ export interface WeeklyReviewSnapshotOut {
   previous_week_start_date?: string | null;
   is_past_week?: boolean;
   habit_summary?: WeeklyReviewHabitSummaryOut | null;
+  active_quarter_focus?: ActiveQuarterFocusOut | null;
 }
 
 // Milestone 1.3: Google Calendar (Read-Only) & AI Assistant
@@ -631,6 +834,62 @@ export interface AIChatOut {
   assistant_message: AIMessageOut;
   provider: string;
   model: string;
+}
+
+export type CoachingMode =
+  | "step1_obstacles"
+  | "step2_retrospective"
+  | "step3_direction"
+  | "step4_goals"
+  | "step5_smart_actions"
+  | "step6_one_pager"
+  | "quarterly_review";
+
+export interface CoachingContext {
+  mode: CoachingMode;
+  year: number;
+  quarterNumber?: number;
+  title: string;
+}
+
+export interface GoalCoachDraftRequestIn {
+  coaching_mode: CoachingMode;
+  session_id: string;
+  year?: number | null;
+  quarter_number?: number | null;
+}
+
+export interface GoalCoachDraftResponse {
+  coaching_mode: CoachingMode;
+  summary: string;
+  annual_plan_patch?: Partial<AnnualPlanUpdateIn> | null;
+  quarter_patch?: {
+    quarter_number?: number;
+    theme?: string | null;
+    notes?: string | null;
+    micro_goals?: MicroGoalItem[];
+    weekly_hours_budget?: number | null;
+    quarterly_review?: QuarterlyReviewData | null;
+  } | null;
+  suggested_goals?: Array<{
+    title: string;
+    area_name?: string | null;
+    quarter_number?: number | null;
+    expected_outcome?: string | null;
+    is_domino?: boolean;
+    target_value?: number | null;
+    unit?: string | null;
+    status?: GoalStatus;
+  }>;
+  suggested_smart_actions?: Array<{
+    goal_id?: string | null;
+    goal_title?: string | null;
+    text: string;
+    due_date?: string | null;
+    estimated_hours?: number | null;
+    is_specific_measurable?: boolean;
+    is_realistic?: boolean;
+  }>;
 }
 
 // GTA Mission Map: Places, Geocoding, Visit Engine & Follow-ups

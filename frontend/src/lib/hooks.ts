@@ -7,7 +7,9 @@ import type {
   AITestIn,
   AnnualPlanUpdateIn,
   CheckinIn,
+  CoachingMode,
   FocusAdvisorRequestIn,
+  GoalCoachDraftRequestIn,
   GoalCreateIn,
   GoalQueryParams,
   GoalUpdateIn,
@@ -32,6 +34,7 @@ import type {
   PodcastSyncSettingsUpdateIn,
   ProjectCreateIn,
   ProjectUpdateIn,
+  QuarterlyReviewUpdateIn,
   QuarterUpdateIn,
   TaskCreateIn,
   TaskQueryParams,
@@ -47,6 +50,8 @@ export const queryKeys = {
   taskCounts: ["tasks", "counts"] as const,
   tasks: (params?: TaskQueryParams) => ["tasks", "list", params ?? {}] as const,
   annualPlan: (year: number) => ["annual-plans", year] as const,
+  annualPlanOnePager: (year: number) =>
+    ["annual-plans", year, "one-pager"] as const,
   goals: (params?: GoalQueryParams) => ["goals", params ?? {}] as const,
   goalDetail: (id: string) => ["goals", "detail", id] as const,
   weeklyReviews: ["weekly-reviews"] as const,
@@ -227,6 +232,28 @@ export function useUpdateQuarter(year: number) {
   });
 }
 
+export function useUpdateQuarterlyReview(year: number) {
+  const invalidate = useInvalidateGtd();
+  return useMutation({
+    mutationFn: ({
+      quarterNumber,
+      data,
+    }: {
+      quarterNumber: number;
+      data: QuarterlyReviewUpdateIn;
+    }) => api.updateQuarterlyReview(year, quarterNumber, data),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useAnnualPlanOnePager(year: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.annualPlanOnePager(year),
+    queryFn: () => api.getAnnualPlanOnePager(year),
+    enabled,
+  });
+}
+
 export function useGoals(params?: GoalQueryParams) {
   return useQuery({
     queryKey: queryKeys.goals(params),
@@ -263,6 +290,30 @@ export function useDeleteGoal() {
   const invalidate = useInvalidateGtd();
   return useMutation({
     mutationFn: (id: string) => api.deleteGoal(id),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useReorderGoals() {
+  const invalidate = useInvalidateGtd();
+  return useMutation({
+    mutationFn: (goalIds: string[]) => api.reorderGoals(goalIds),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useLinkSmartActionToTask() {
+  const invalidate = useInvalidateGtd();
+  return useMutation({
+    mutationFn: ({
+      goalId,
+      actionId,
+      taskId,
+    }: {
+      goalId: string;
+      actionId: string;
+      taskId?: string | null;
+    }) => api.linkSmartActionToTask(goalId, actionId, taskId),
     onSuccess: () => invalidate(),
   });
 }
@@ -435,13 +486,30 @@ export function useAIChatHistory(sessionId = "default", enabled = true) {
   });
 }
 
-export function useSendAIChat(sessionId = "default") {
+export function useSendAIChat(
+  sessionId = "default",
+  coachingOptions?: {
+    coaching_mode?: CoachingMode | null;
+    year?: number | null;
+    quarter_number?: number | null;
+  }
+) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (message: string) => api.sendAIChatMessage(message, sessionId),
+    mutationFn: (message: string) =>
+      coachingOptions
+        ? api.sendAIChatMessage(message, sessionId, coachingOptions)
+        : api.sendAIChatMessage(message, sessionId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.aiChatHistory(sessionId) });
     },
+  });
+}
+
+export function useGoalCoachDraft() {
+  return useMutation({
+    mutationFn: (data: GoalCoachDraftRequestIn) =>
+      api.generateGoalCoachDraft(data),
   });
 }
 

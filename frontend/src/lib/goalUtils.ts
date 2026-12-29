@@ -2,7 +2,7 @@ import {
   resolveWikilinkTarget,
   slugifyNoteName,
 } from "@/components/wiki/obsidianLivePreview";
-import type { GoalStatus, WikiNoteSummaryOut } from "./types";
+import type { GoalStatus, SmartActionItem, WikiNoteSummaryOut } from "./types";
 
 export interface GoalStatusMeta {
   label: string;
@@ -18,6 +18,7 @@ export const GOAL_STATUS_ORDER: GoalStatus[] = [
   "partial",
   "failed",
   "paused",
+  "someday",
 ];
 
 export const GOAL_STATUS_META: Record<GoalStatus, GoalStatusMeta> = {
@@ -58,7 +59,31 @@ export const GOAL_STATUS_META: Record<GoalStatus, GoalStatusMeta> = {
     accentClass: "text-zinc-600",
     calloutClass: "border-zinc-200 bg-zinc-50/70",
   },
+  someday: {
+    label: "Un giorno forse",
+    badgeClass:
+      "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200/80",
+    borderClass: "border-violet-200",
+    accentClass: "text-violet-700",
+    calloutClass: "border-violet-200 bg-violet-50/60",
+  },
 };
+
+/**
+ * Returns true if an incomplete SMART action has been untouched for > 14 days.
+ */
+export function isSmartActionStale(
+  action: SmartActionItem,
+  referenceDate: Date = new Date()
+): boolean {
+  if (action.completed) return false;
+  const ts = action.updated_at || action.created_at;
+  if (!ts) return false;
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return false;
+  const diffDays = (referenceDate.getTime() - date.getTime()) / (1000 * 60 * 60 * 24);
+  return diffDays > 14;
+}
 
 /**
  * Returns smart progress delta step presets proportional to targetValue.

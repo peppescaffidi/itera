@@ -509,4 +509,154 @@ describe("WeeklyReviewWizard", () => {
       );
     });
   });
+
+  it("renders Step 9 active quarter focus, stale SMART alerts, anti-failure rule, and quarter filter toggle", async () => {
+    vi.mocked(api.getWeeklyReviewSnapshot).mockResolvedValueOnce({
+      ...mockSnapshot,
+      annual_goals: [
+        {
+          id: "g-q1",
+          annual_plan_id: "ap-2026",
+          quarter_id: "q-1",
+          quarter_number: 1,
+          area_id: null,
+          area_name: "Lavoro",
+          title: "Obiettivo Q1",
+          description: null,
+          expected_outcome: null,
+          outcome_notes: null,
+          goal_type: "milestone",
+          priority_order: 1,
+          is_domino: true,
+          target_value: 10,
+          current_value: 5,
+          unit: "task",
+          deadline: null,
+          smart_actions: [],
+          status: "active",
+          linked_projects_count: 0,
+          linked_tasks_count: 0,
+          completed_tasks_count: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "g-q2",
+          annual_plan_id: "ap-2026",
+          quarter_id: "q-2",
+          quarter_number: 2,
+          area_id: null,
+          area_name: "Salute",
+          title: "Obiettivo Q2",
+          description: null,
+          expected_outcome: null,
+          outcome_notes: null,
+          goal_type: "milestone",
+          priority_order: 2,
+          is_domino: false,
+          target_value: null,
+          current_value: 0,
+          unit: null,
+          deadline: null,
+          smart_actions: [],
+          status: "active",
+          linked_projects_count: 0,
+          linked_tasks_count: 0,
+          completed_tasks_count: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      active_quarter_focus: {
+        year: 2026,
+        quarter_number: 1,
+        quarter_id: "q-1",
+        theme: "Focus Lavoro",
+        notes: "Priorità massima",
+        review_date: "2026-03-31",
+        domino_goal: {
+          id: "g-q1",
+          annual_plan_id: "ap-2026",
+          quarter_id: "q-1",
+          quarter_number: 1,
+          area_id: null,
+          area_name: "Lavoro",
+          title: "Obiettivo Q1",
+          description: null,
+          expected_outcome: null,
+          outcome_notes: null,
+          goal_type: "milestone",
+          priority_order: 1,
+          is_domino: true,
+          target_value: 10,
+          current_value: 5,
+          unit: "task",
+          deadline: null,
+          smart_actions: [],
+          status: "active",
+          linked_projects_count: 0,
+          linked_tasks_count: 0,
+          completed_tasks_count: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+        primary_goal: null,
+        micro_goals: [{ id: "mg-1", text: "Chiudere MVP", completed: false }],
+        smart_actions: [
+          {
+            goal_id: "g-q1",
+            goal_title: "Obiettivo Q1",
+            is_domino: true,
+            action: {
+              id: "sa-stale",
+              text: "Azione ferma da tempo",
+              completed: false,
+              linked_task_id: "t-99",
+            },
+            is_stale: true,
+          },
+        ],
+        stale_actions_count: 1,
+        total_smart_hours: 13,
+        weekly_hours_needed: 1,
+        weekly_hours_budget: 3,
+        anti_failure_rule: {
+          rule: "Mai lavorare dopo le 21",
+          days: [{ day: 1, respected: true }],
+        },
+      },
+    });
+
+    renderWithQuery(<ReviewPage />);
+
+    const phase2Btn = await screen.findByRole("button", {
+      name: /vai alla fase 2/i,
+    });
+    fireEvent.click(phase2Btn);
+
+    const step9Btn = await screen.findByRole("button", {
+      name: /9\. obiettivi dell'anno/i,
+    });
+    fireEvent.click(step9Btn);
+
+    expect(
+      await screen.findByText(/focus del trimestre attivo · focus lavoro/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/domino: obiettivo q1/i)).toBeInTheDocument();
+    expect(screen.getByText("Chiudere MVP")).toBeInTheDocument();
+    expect(screen.getByText("Azione ferma da tempo")).toBeInTheDocument();
+    expect(screen.getByText(/1 ferme >14 gg/i)).toBeInTheDocument();
+    expect(screen.getByText("Mai lavorare dopo le 21")).toBeInTheDocument();
+
+    // By default only Q1 goal is shown
+    expect(screen.queryByText("Obiettivo Q2")).not.toBeInTheDocument();
+
+    // Toggle to show all goals
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /mostra tutti gli obiettivi dell'anno/i,
+      })
+    );
+    expect(screen.getByText("Obiettivo Q2")).toBeInTheDocument();
+  });
 });

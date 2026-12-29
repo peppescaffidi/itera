@@ -7,13 +7,18 @@ import {
   ArrowLeft,
   ArrowRight,
   Brain,
+  Calendar,
   CheckCircle2,
+  Clock,
   Flame,
   Info,
+  Link2,
   Mail,
   Plus,
   Save,
+  ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   Wand2,
 } from "lucide-react";
@@ -188,6 +193,7 @@ export function WeeklyReviewWizard({
   const [brainDumpInput, setBrainDumpInput] = useState("");
   const [capturedTasks, setCapturedTasks] = useState<TaskOut[]>([]);
   const [selectedTask, setSelectedTask] = useState<TaskOut | null>(null);
+  const [showAllYearGoals, setShowAllYearGoals] = useState(false);
 
   // Post-review state
   const [wentWell, setWentWell] = useState(review.went_well ?? "");
@@ -670,7 +676,207 @@ export function WeeklyReviewWizard({
             {snapshotLoading ? (
               <div className="h-32 animate-pulse rounded-xl bg-zinc-200/60" />
             ) : currentStep.key === "annual_goals_reviewed" ? (
-              <div className="space-y-3">
+              <div className="space-y-4">
+                {snapshot?.active_quarter_focus && (
+                  <div className="space-y-3">
+                    {/* Focus del Trimestre Attivo */}
+                    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white">
+                            Q{snapshot.active_quarter_focus.quarter_number}
+                          </span>
+                          <h4 className="text-sm font-semibold text-zinc-900">
+                            Focus del Trimestre Attivo
+                            {snapshot.active_quarter_focus.theme
+                              ? ` · ${snapshot.active_quarter_focus.theme}`
+                              : ""}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-zinc-600">
+                          <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium ring-1 ring-zinc-200">
+                            <Clock className="h-3 w-3" />
+                            {snapshot.active_quarter_focus.weekly_hours_needed}{" "}
+                            h/sett.
+                            {snapshot.active_quarter_focus
+                              .weekly_hours_budget !== null
+                              ? ` / ${snapshot.active_quarter_focus.weekly_hours_budget} h`
+                              : ""}
+                          </span>
+                          {snapshot.active_quarter_focus.review_date && (
+                            <span className="inline-flex items-center gap-1 text-[11px]">
+                              <Calendar className="h-3 w-3" />
+                              Review: {snapshot.active_quarter_focus.review_date}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {snapshot.active_quarter_focus.notes && (
+                        <p className="text-xs text-zinc-600">
+                          {snapshot.active_quarter_focus.notes}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        {snapshot.active_quarter_focus.domino_goal && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                            <Star className="h-3 w-3 fill-amber-500 text-amber-600" />
+                            Domino:{" "}
+                            {snapshot.active_quarter_focus.domino_goal.title}
+                          </span>
+                        )}
+                        {snapshot.active_quarter_focus.primary_goal && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                            Focus principale:{" "}
+                            {snapshot.active_quarter_focus.primary_goal.title}
+                          </span>
+                        )}
+                      </div>
+
+                      {snapshot.active_quarter_focus.micro_goals.length > 0 && (
+                        <div className="space-y-1 border-t border-indigo-100 pt-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-900/70">
+                            Micro-obiettivi Q
+                            {snapshot.active_quarter_focus.quarter_number}
+                          </div>
+                          <div className="grid gap-1 sm:grid-cols-2">
+                            {snapshot.active_quarter_focus.micro_goals.map(
+                              (mg) => (
+                                <div
+                                  key={mg.id}
+                                  className="flex items-center gap-1.5 text-xs text-zinc-700"
+                                >
+                                  <CheckCircle2
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      mg.completed
+                                        ? "text-emerald-600"
+                                        : "text-zinc-300"
+                                    }`}
+                                  />
+                                  <span
+                                    className={
+                                      mg.completed
+                                        ? "text-zinc-400 line-through"
+                                        : ""
+                                    }
+                                  >
+                                    {mg.text}
+                                  </span>
+                                </div>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Azioni SMART del trimestre */}
+                    {snapshot.active_quarter_focus.smart_actions.length > 0 && (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                            Azioni SMART del trimestre (
+                            {snapshot.active_quarter_focus.smart_actions.length})
+                          </h4>
+                          {snapshot.active_quarter_focus.stale_actions_count >
+                            0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                              <AlertTriangle className="h-3 w-3" />
+                              {
+                                snapshot.active_quarter_focus
+                                  .stale_actions_count
+                              }{" "}
+                              ferme &gt;14 gg
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {snapshot.active_quarter_focus.smart_actions.map(
+                            (item) => (
+                              <div
+                                key={item.action.id}
+                                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                                  item.is_stale
+                                    ? "border-amber-200 bg-amber-50/50"
+                                    : "border-zinc-100 bg-zinc-50/50"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      item.action.completed
+                                        ? "text-emerald-600"
+                                        : "text-zinc-300"
+                                    }`}
+                                  />
+                                  <span
+                                    className={
+                                      item.action.completed
+                                        ? "text-zinc-400 line-through"
+                                        : "text-zinc-800"
+                                    }
+                                  >
+                                    {item.action.text}
+                                  </span>
+                                  <span className="text-[11px] text-zinc-400">
+                                    ({item.goal_title})
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {item.action.due_date && (
+                                    <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-zinc-600 ring-1 ring-zinc-200">
+                                      {item.action.due_date}
+                                    </span>
+                                  )}
+                                  {item.action.linked_task_id && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                                      <Link2 className="h-2.5 w-2.5" />
+                                      Task
+                                    </span>
+                                  )}
+                                  {item.is_stale && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                      <AlertTriangle className="h-2.5 w-2.5" />
+                                      Ferma &gt;14 gg
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Check Regola anti fallimento */}
+                    {snapshot.active_quarter_focus.anti_failure_rule && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/40 px-3.5 py-2.5 text-xs">
+                        <div className="flex items-center gap-2 text-zinc-800">
+                          <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+                          <span className="font-semibold">
+                            Regola anti fallimento:
+                          </span>
+                          <span>
+                            {
+                              snapshot.active_quarter_focus.anti_failure_rule
+                                .rule
+                            }
+                          </span>
+                        </div>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                          {
+                            snapshot.active_quarter_focus.anti_failure_rule.days.filter(
+                              (d) => d.respected === true
+                            ).length
+                          }{" "}
+                          / 7 giorni
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {snapshot?.habit_summary &&
                   snapshot.habit_summary.active_habits_count > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200/70 bg-orange-50/40 px-3.5 py-2.5 text-xs">
@@ -697,12 +903,51 @@ export function WeeklyReviewWizard({
                       </Link>
                     </div>
                   )}
+
                 {snapshot && snapshot.annual_goals.length > 0 ? (
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {snapshot.annual_goals.map((g) => (
-                      <GoalCard key={g.id} goal={g} compact />
-                    ))}
-                  </div>
+                  (() => {
+                    const activeQId = snapshot.active_quarter_focus?.quarter_id;
+                    const nonSomeday = snapshot.annual_goals.filter(
+                      (g) => g.status !== "someday"
+                    );
+                    const displayedGoals =
+                      !showAllYearGoals && activeQId
+                        ? nonSomeday.filter((g) => g.quarter_id === activeQId)
+                        : nonSomeday;
+                    return (
+                      <div className="space-y-2.5">
+                        {activeQId && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-zinc-500">
+                              {showAllYearGoals
+                                ? `Tutti gli obiettivi dell'anno (${nonSomeday.length})`
+                                : `Obiettivi Q${snapshot.active_quarter_focus?.quarter_number} (${displayedGoals.length})`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowAllYearGoals((v) => !v)}
+                              className="text-xs font-medium text-indigo-600 hover:underline"
+                            >
+                              {showAllYearGoals
+                                ? `Mostra solo Q${snapshot.active_quarter_focus?.quarter_number}`
+                                : "Mostra tutti gli obiettivi dell'anno"}
+                            </button>
+                          </div>
+                        )}
+                        {displayedGoals.length > 0 ? (
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {displayedGoals.map((g) => (
+                              <GoalCard key={g.id} goal={g} compact />
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-zinc-200 bg-white/60 p-6 text-center text-xs text-zinc-500">
+                            Nessun obiettivo assegnato a questo trimestre.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
                 ) : (
                   <div className="rounded-xl border border-dashed border-zinc-200 bg-white/60 p-8 text-center text-xs text-zinc-500">
                     Nessun obiettivo annuale definito.

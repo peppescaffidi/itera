@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import type { CoachingContext } from "@/lib/types";
 
 type ToastTone = "info" | "success" | "warning" | "error";
 
@@ -45,6 +46,9 @@ interface AiChatContextValue {
   openChat: () => void;
   closeChat: () => void;
   toggleChat: () => void;
+  coachingContext: CoachingContext | null;
+  openCoachingChat: (ctx: CoachingContext) => void;
+  clearCoachingContext: () => void;
 }
 
 const AiChatContext = createContext<AiChatContextValue>({
@@ -52,6 +56,9 @@ const AiChatContext = createContext<AiChatContextValue>({
   openChat: () => {},
   closeChat: () => {},
   toggleChat: () => {},
+  coachingContext: null,
+  openCoachingChat: () => {},
+  clearCoachingContext: () => {},
 });
 
 export function useAiChat() {
@@ -74,6 +81,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
+  const [coachingContext, setCoachingContext] = useState<CoachingContext | null>(
+    null
+  );
+
+  const openCoachingChat = useCallback((ctx: CoachingContext) => {
+    setCoachingContext(ctx);
+    setIsAiChatOpen(true);
+  }, []);
+
+  const clearCoachingContext = useCallback(() => {
+    setCoachingContext(null);
+  }, []);
 
   const showToast = useCallback((message: string, tone: ToastTone = "info") => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -103,6 +122,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
               openChat: () => setIsAiChatOpen(true),
               closeChat: () => setIsAiChatOpen(false),
               toggleChat: () => setIsAiChatOpen((v) => !v),
+              coachingContext,
+              openCoachingChat,
+              clearCoachingContext,
             }}
           >
             {children}
