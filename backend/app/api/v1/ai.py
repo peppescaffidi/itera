@@ -3,6 +3,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.settings import get_effective_ai_config
 from app.api.v1.weekly_reviews import _week_utc_bounds
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.leisure import LeisureCategory, LeisureItem, LeisureStatus
 from app.models.settings_ai import AIMessage
@@ -26,6 +28,8 @@ from app.schemas.settings_ai import (
     FocusAdvisorOut,
     FocusAdvisorRequest,
     FocusRecommendationOut,
+    GoalCoachDraftRequest,
+    GoalCoachDraftResponse,
     LeisureAdvisorOut,
     LeisureAdvisorRequest,
     LeisureRecommendationOut,
@@ -33,6 +37,11 @@ from app.schemas.settings_ai import (
     WeeklyReviewCopilotRequest,
 )
 from app.services.ai_context import build_gtd_context, build_leisure_context
+from app.services.goal_coach_prompts import (
+    build_goal_setting_context,
+    get_coaching_system_prompt,
+    get_draft_extraction_prompt,
+)
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -286,8 +295,7 @@ def get_chat_history(
 async def send_chat_message(
     payload: AIChatRequest, db: Session = Depends(get_db)
 ) -> AIChatResponse:
-    """Send a contextual message to the AI assistant and persist the conversation."""
-    context = build_gtd_context(db)
+    """Send a contextual message to the AI assistant (or Goal Setting Coach) and persist it."""
     history = db.scalars(
         select(AIMessage)
         .where(AIMessage.session_id == payload.session_id)
@@ -296,16 +304,26 @@ async def send_chat_message(
     ).all()
     history.reverse()
 
-    messages: list[ChatMessage] = [
-        ChatMessage(
-            role="system",
-            content=(
-                "Sei l'assistente personale GTD dell'utente. Rispondi in italiano in modo "
-                "chiaro, conciso e azionabile basandoti sul contesto reale seguente:\n\n"
-                f"{context}"
-            ),
+    if payload.coaching_mode is not None:
+        target_year = payload.year or datetime.now(ZoneInfo(settings.app_timezone)).year
+        coach_prompt = get_coaching_system_prompt(
+            payload.coaching_mode, target_year, payload.quarter_number
         )
-    ]
+        coach_context = build_goal_setting_context(
+            db, target_year, payload.quarter_number
+        )
+        system_content = f"{coach_prompt}\n\n{coach_context}"
+        context_type = f"goal_coach:{payload.coaching_mode}"
+    else:
+        context = build_gtd_context(db)
+        system_content = (
+            "Sei l'assistente personale GTD dell'utente. Rispondi in italiano in modo "
+            "chiaro, conciso e azionabile basandoti sul contesto reale seguente:\n\n"
+            f"{context}"
+        )
+        context_type = "chat"
+
+    messages: list[ChatMessage] = [ChatMessage(role="system", content=system_content)]
     for msg in history:
         if msg.role in {"user", "assistant"}:
             messages.append(ChatMessage(role=msg.role, content=msg.content))  # type: ignore[arg-type]
@@ -319,14 +337,14 @@ async def send_chat_message(
 
     user_row = AIMessage(
         session_id=payload.session_id,
-        context_type="chat",
+        context_type=context_type,
         role="user",
         content=payload.message.strip(),
         metadata_json={},
     )
     assistant_row = AIMessage(
         session_id=payload.session_id,
-        context_type="chat",
+        context_type=context_type,
         role="assistant",
         content=resp.content.strip(),
         metadata_json={"provider": resp.provider, "model": resp.model},
@@ -342,6 +360,79 @@ async def send_chat_message(
         assistant_message=AIMessageOut.model_validate(assistant_row),
         provider=resp.provider,
         model=resp.model,
+    )
+
+
+@router.post("/goal-coach-draft", response_model=GoalCoachDraftResponse)
+async def extract_goal_coach_draft(
+    payload: GoalCoachDraftRequest, db: Session = Depends(get_db)
+) -> GoalCoachDraftResponse:
+    """Extract structured Goal Setting / Review draft fields from a coaching chat session."""
+    target_year = payload.year or datetime.now(ZoneInfo(settings.app_timezone)).year
+    history = db.scalars(
+        select(AIMessage)
+        .where(AIMessage.session_id == payload.session_id)
+        .order_by(AIMessage.created_at.desc())
+        .limit(20)
+    ).all()
+    history.reverse()
+
+    transcript_lines = [
+        f"{m.role.upper()}: {m.content}" for m in history if m.role in {"user", "assistant"}
+    ]
+    transcript = (
+        "\n".join(transcript_lines) if transcript_lines else "Nessun messaggio nella sessione."
+    )
+    coach_context = build_goal_setting_context(db, target_year, payload.quarter_number)
+    system_prompt = get_draft_extraction_prompt(
+        payload.coaching_mode, target_year, payload.quarter_number
+    )
+    user_prompt = (
+        f"{coach_context}\n\n"
+        f"### Conversazione Coaching (session_id={payload.session_id}):\n{transcript}\n\n"
+        "Estrai la bozza strutturata in JSON."
+    )
+
+    try:
+        llm, cfg = _build_provider(db)
+        resp = await llm.generate(
+            [
+                ChatMessage(role="system", content=system_prompt),
+                ChatMessage(role="user", content=user_prompt),
+            ],
+            temperature=cfg["temperature"],
+            json_mode=True,
+        )
+    except AIProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    parsed = _extract_json_dict(resp.content)
+    if parsed is None:
+        return GoalCoachDraftResponse(
+            coaching_mode=payload.coaching_mode,
+            summary=resp.content.strip() or "Impossibile estrarre la bozza strutturata.",
+        )
+
+    annual_patch = parsed.get("annual_plan_patch")
+    quarter_patch = parsed.get("quarter_patch")
+    suggested_goals = parsed.get("suggested_goals")
+    suggested_smart = parsed.get("suggested_smart_actions")
+
+    return GoalCoachDraftResponse(
+        coaching_mode=payload.coaching_mode,
+        summary=str(parsed.get("summary") or "Bozza estratta dalla conversazione."),
+        annual_plan_patch=annual_patch if isinstance(annual_patch, dict) else None,
+        quarter_patch=quarter_patch if isinstance(quarter_patch, dict) else None,
+        suggested_goals=(
+            [g for g in suggested_goals if isinstance(g, dict)]
+            if isinstance(suggested_goals, list)
+            else []
+        ),
+        suggested_smart_actions=(
+            [a for a in suggested_smart if isinstance(a, dict)]
+            if isinstance(suggested_smart, list)
+            else []
+        ),
     )
 
 

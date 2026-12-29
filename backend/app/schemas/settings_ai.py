@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.leisure import LeisureCategory
+from app.services.goal_coach_prompts import CoachingMode
 
 
 class AISettingsOut(BaseModel):
@@ -92,6 +93,25 @@ class WeeklyReviewCopilotOut(BaseModel):
 class AIChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     session_id: str = Field(default="default", min_length=1, max_length=64)
+    coaching_mode: CoachingMode | None = None
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    quarter_number: int | None = Field(default=None, ge=1, le=4)
+
+
+class GoalCoachDraftRequest(BaseModel):
+    coaching_mode: CoachingMode
+    session_id: str = Field(default="default", min_length=1, max_length=64)
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    quarter_number: int | None = Field(default=None, ge=1, le=4)
+
+
+class GoalCoachDraftResponse(BaseModel):
+    coaching_mode: CoachingMode
+    summary: str
+    annual_plan_patch: dict[str, Any] | None = None
+    quarter_patch: dict[str, Any] | None = None
+    suggested_goals: list[dict[str, Any]] = Field(default_factory=list)
+    suggested_smart_actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AIMessageOut(BaseModel):

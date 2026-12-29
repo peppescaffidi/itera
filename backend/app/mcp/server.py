@@ -21,10 +21,15 @@ from app.mcp.tools.goals import (
     create_goal,
     delete_goal,
     get_annual_plan,
+    get_annual_plan_one_pager,
+    get_goal,
+    link_smart_action_to_task,
     list_goals,
+    reorder_goals,
     update_annual_plan,
     update_goal,
     update_quarter,
+    update_quarterly_review,
 )
 from app.mcp.tools.habits import (
     create_habit,
@@ -184,11 +189,16 @@ __all__ = [
     "delete_task",
     # Annual Plans & Goals
     "get_annual_plan",
+    "get_annual_plan_one_pager",
     "update_annual_plan",
     "update_quarter",
+    "update_quarterly_review",
     "list_goals",
+    "get_goal",
     "create_goal",
     "update_goal",
+    "reorder_goals",
+    "link_smart_action_to_task",
     "delete_goal",
     # Habits
     "list_habits",
