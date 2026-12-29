@@ -41,6 +41,7 @@ import type {
 import { CompactMarkdownEditor } from "./markdown/CompactMarkdownEditor";
 import { MarkdownViewer } from "./markdown/MarkdownViewer";
 import { GoalProgressControl } from "./GoalProgressControl";
+import { SmartActionsEditor } from "./goals/SmartActionsEditor";
 import { useToast } from "./Providers";
 import { TaskDetailDrawer } from "./TaskDetailDrawer";
 import { LinkedWikiNotesSection } from "./wiki/LinkedWikiNotesSection";
@@ -567,68 +568,11 @@ export function GoalDetailDrawer({
                 </section>
 
                 {/* Azioni SMART */}
-                <section className="space-y-2 border-t border-zinc-100 pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    Azioni SMART (
-                    {detail.smart_actions.filter((a) => a.completed).length}/
-                    {detail.smart_actions.length})
-                  </h3>
-                  <div className="space-y-1.5">
-                    {detail.smart_actions.map((action) => (
-                      <div
-                        key={action.id}
-                        className="group flex items-center justify-between gap-2 text-sm"
-                      >
-                        <label className="flex flex-1 cursor-pointer items-center gap-2 text-zinc-700">
-                          <input
-                            type="checkbox"
-                            checked={action.completed}
-                            onChange={() =>
-                              void handleToggleSmartAction(action.id)
-                            }
-                            className="h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900"
-                          />
-                          <span
-                            className={
-                              action.completed
-                                ? "text-zinc-400 line-through"
-                                : ""
-                            }
-                          >
-                            {action.text}
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveSmartAction(action.id)}
-                          aria-label={`Rimuovi azione ${action.text}`}
-                          className="hidden rounded p-0.5 text-zinc-400 hover:text-red-600 group-hover:inline-flex"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <form
-                    onSubmit={handleAddSmartAction}
-                    className="flex gap-1.5 pt-1"
-                  >
-                    <input
-                      type="text"
-                      value={newActionText}
-                      onChange={(e) => setNewActionText(e.target.value)}
-                      placeholder="+ Aggiungi azione SMART..."
-                      className="flex-1 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-                    />
-                    {newActionText.trim() && (
-                      <button
-                        type="submit"
-                        className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
-                      >
-                        Aggiungi
-                      </button>
-                    )}
-                  </form>
+                <section className="border-t border-zinc-100 pt-4">
+                  <SmartActionsEditor
+                    goalId={detail.id}
+                    actions={detail.smart_actions}
+                  />
                 </section>
 
                 {/* Entità collegate */}

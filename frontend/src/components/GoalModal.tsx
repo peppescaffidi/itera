@@ -50,6 +50,7 @@ export function GoalModal({
   const [targetValue, setTargetValue] = useState("");
   const [unit, setUnit] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [isDomino, setIsDomino] = useState(false);
 
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
@@ -82,6 +83,7 @@ export function GoalModal({
       );
       setUnit(editingGoal.unit ?? "");
       setDeadline(editingGoal.deadline ?? "");
+      setIsDomino(Boolean(editingGoal.is_domino));
     } else {
       setTitle("");
       setDescription("");
@@ -96,6 +98,7 @@ export function GoalModal({
       setTargetValue("");
       setUnit("");
       setDeadline("");
+      setIsDomino(false);
     }
   }, [isOpen, editingGoal]);
 
@@ -141,6 +144,7 @@ export function GoalModal({
       target_value: safeTarget,
       unit: unit.trim() || null,
       deadline: deadline || null,
+      is_domino: isDomino,
     };
 
     try {
@@ -340,6 +344,21 @@ export function GoalModal({
               </select>
             </div>
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2 text-xs text-zinc-800">
+            <input
+              type="checkbox"
+              checked={isDomino}
+              onChange={(e) => setIsDomino(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-amber-300 text-amber-600"
+            />
+            <span className="font-semibold text-amber-900">
+              Tessera del domino
+            </span>
+            <span className="text-zinc-500">
+              — L&apos;obiettivo #1 che rende più facili tutti gli altri
+            </span>
+          </label>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>

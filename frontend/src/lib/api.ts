@@ -15,8 +15,11 @@ import type {
   CalendarSyncOut,
   CheckinIn,
   CheckinOut,
+  CoachingMode,
   FocusAdvisorOut,
   FocusAdvisorRequestIn,
+  GoalCoachDraftRequestIn,
+  GoalCoachDraftResponse,
   GoalCreateIn,
   GoalDetailOut,
   GoalOut,
@@ -57,6 +60,7 @@ import type {
   McpTokenCreateOut,
   OAuthConsentDecisionOut,
   OAuthConsentInfoOut,
+  OnePagerOut,
   ParsePreviewOut,
   PendingVisitsOut,
   PlaceCreateIn,
@@ -69,8 +73,10 @@ import type {
   ProjectNode,
   ProjectUpdateIn,
   QuarterOut,
+  QuarterlyReviewUpdateIn,
   QuarterUpdateIn,
   QuickAddOut,
+  SmartActionLinkTaskOut,
   SpotifyOAuthStartOut,
   SpotifySyncOut,
   TaskCounts,
@@ -365,6 +371,22 @@ export const api = {
       }
     ),
 
+  updateQuarterlyReview: (
+    year: number,
+    quarterNumber: number,
+    data: QuarterlyReviewUpdateIn
+  ): Promise<QuarterOut> =>
+    request<QuarterOut>(
+      `/api/v1/annual-plans/${year}/quarters/${quarterNumber}/review`,
+      {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }
+    ),
+
+  getAnnualPlanOnePager: (year: number): Promise<OnePagerOut> =>
+    request<OnePagerOut>(`/api/v1/annual-plans/${year}/one-pager`),
+
   // Goals (M1.2)
   getGoals: (params?: GoalQueryParams): Promise<GoalOut[]> =>
     request<GoalOut[]>(`/api/v1/goals${buildGoalQueryString(params)}`),
@@ -388,6 +410,25 @@ export const api = {
     request<void>(`/api/v1/goals/${id}`, {
       method: "DELETE",
     }),
+
+  reorderGoals: (goalIds: string[]): Promise<GoalOut[]> =>
+    request<GoalOut[]>("/api/v1/goals/reorder", {
+      method: "POST",
+      body: JSON.stringify({ goal_ids: goalIds }),
+    }),
+
+  linkSmartActionToTask: (
+    goalId: string,
+    actionId: string,
+    taskId?: string | null
+  ): Promise<SmartActionLinkTaskOut> =>
+    request<SmartActionLinkTaskOut>(
+      `/api/v1/goals/${goalId}/smart-actions/${encodeURIComponent(actionId)}/link-task`,
+      {
+        method: "POST",
+        body: JSON.stringify(taskId ? { task_id: taskId } : {}),
+      }
+    ),
 
   // Weekly Reviews (M1.2)
   getCurrentWeeklyReview: (referenceDate?: string): Promise<WeeklyReviewOut> =>
@@ -514,11 +555,36 @@ export const api = {
 
   sendAIChatMessage: (
     message: string,
-    sessionId = "default"
+    sessionId = "default",
+    coachingOptions?: {
+      coaching_mode?: CoachingMode | null;
+      year?: number | null;
+      quarter_number?: number | null;
+    }
   ): Promise<AIChatOut> =>
     request<AIChatOut>("/api/v1/ai/chat", {
       method: "POST",
-      body: JSON.stringify({ message, session_id: sessionId }),
+      body: JSON.stringify({
+        message,
+        session_id: sessionId,
+        ...(coachingOptions?.coaching_mode !== undefined
+          ? { coaching_mode: coachingOptions.coaching_mode }
+          : {}),
+        ...(coachingOptions?.year !== undefined
+          ? { year: coachingOptions.year }
+          : {}),
+        ...(coachingOptions?.quarter_number !== undefined
+          ? { quarter_number: coachingOptions.quarter_number }
+          : {}),
+      }),
+    }),
+
+  generateGoalCoachDraft: (
+    data: GoalCoachDraftRequestIn
+  ): Promise<GoalCoachDraftResponse> =>
+    request<GoalCoachDraftResponse>("/api/v1/ai/goal-coach-draft", {
+      method: "POST",
+      body: JSON.stringify(data),
     }),
 
   clearAIChatHistory: (sessionId = "default"): Promise<void> =>

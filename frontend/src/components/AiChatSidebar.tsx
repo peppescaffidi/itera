@@ -5,21 +5,32 @@ import Link from "next/link";
 import {
   AlertCircle,
   Bot,
+  Check,
   Send,
   Settings,
+  Sparkles,
   Trash2,
   User,
   Wand2,
   X,
 } from "lucide-react";
+import { api } from "@/lib/api";
 import {
   useAIChatHistory,
   useAISettings,
+  useAnnualPlan,
+  useAreas,
   useClearAIChat,
+  useGoalCoachDraft,
+  useInvalidateGtd,
   useSendAIChat,
 } from "@/lib/hooks";
-import type { AIMessageOut } from "@/lib/types";
-import { useToast } from "./Providers";
+import type {
+  AIMessageOut,
+  GoalCoachDraftResponse,
+  SmartActionItem,
+} from "@/lib/types";
+import { useAiChat, useToast } from "./Providers";
 
 interface AiChatSidebarProps {
   open: boolean;
@@ -38,16 +49,45 @@ const QUICK_PROMPTS = [
 export function AiChatSidebar({ open, onClose }: AiChatSidebarProps) {
   const [input, setInput] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [draft, setDraft] = useState<GoalCoachDraftResponse | null>(null);
+  const [isApplyingDraft, setIsApplyingDraft] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const { coachingContext, clearCoachingContext } = useAiChat();
+  const sessionId = coachingContext
+    ? `goal_coach_${coachingContext.year}_${coachingContext.mode}${
+        coachingContext.quarterNumber ? `_q${coachingContext.quarterNumber}` : ""
+      }`
+    : "default";
 
   const { data: settings } = useAISettings();
   const { data: messages = EMPTY_MESSAGES, isLoading } = useAIChatHistory(
-    "default",
+    sessionId,
     open
   );
-  const sendChat = useSendAIChat("default");
-  const clearChat = useClearAIChat("default");
+  const sendChat = useSendAIChat(
+    sessionId,
+    coachingContext
+      ? {
+          coaching_mode: coachingContext.mode,
+          year: coachingContext.year,
+          quarter_number: coachingContext.quarterNumber ?? null,
+        }
+      : undefined
+  );
+  const clearChat = useClearAIChat(sessionId);
+  const generateDraft = useGoalCoachDraft();
+  const invalidateGtd = useInvalidateGtd();
+  const { data: areas = [] } = useAreas();
+  const { data: annualPlan } = useAnnualPlan(
+    coachingContext?.year ?? new Date().getFullYear()
+  );
   const { showToast } = useToast();
+
+  useEffect(() => {
+    setDraft(null);
+    setErrorMessage(null);
+  }, [sessionId]);
 
   useEffect(() => {
     if (open && bottomRef.current && typeof bottomRef.current.scrollIntoView === "function") {
@@ -81,10 +121,142 @@ export function AiChatSidebar({ open, onClose }: AiChatSidebarProps) {
   const handleClear = async () => {
     try {
       await clearChat.mutateAsync();
+      setDraft(null);
       setErrorMessage(null);
       showToast("Cronologia chat pulita", "info");
     } catch {
       showToast("Impossibile pulire la chat", "error");
+    }
+  };
+
+  const handleGenerateDraft = async () => {
+    if (!coachingContext || generateDraft.isPending) return;
+    setErrorMessage(null);
+    try {
+      const res = await generateDraft.mutateAsync({
+        coaching_mode: coachingContext.mode,
+        session_id: sessionId,
+        year: coachingContext.year,
+        quarter_number: coachingContext.quarterNumber ?? null,
+      });
+      setDraft(res);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Impossibile generare la bozza dal Coach AI";
+      setErrorMessage(msg);
+    }
+  };
+
+  const handleApplyDraft = async () => {
+    if (!draft || !coachingContext || isApplyingDraft) return;
+    setIsApplyingDraft(true);
+    setErrorMessage(null);
+    const year = coachingContext.year;
+    try {
+      if (draft.annual_plan_patch) {
+        await api.updateAnnualPlan(year, draft.annual_plan_patch);
+      }
+
+      if (draft.quarter_patch) {
+        const qNum =
+          draft.quarter_patch.quarter_number ??
+          coachingContext.quarterNumber ??
+          1;
+        if (draft.quarter_patch.quarterly_review) {
+          await api.updateQuarterlyReview(
+            year,
+            qNum,
+            draft.quarter_patch.quarterly_review
+          );
+        } else {
+          await api.updateQuarter(year, qNum, {
+            theme: draft.quarter_patch.theme,
+            notes: draft.quarter_patch.notes,
+            micro_goals: draft.quarter_patch.micro_goals,
+            weekly_hours_budget: draft.quarter_patch.weekly_hours_budget,
+          });
+        }
+      }
+
+      if (draft.suggested_goals && draft.suggested_goals.length > 0) {
+        for (const sg of draft.suggested_goals) {
+          const matchedArea = sg.area_name
+            ? areas.find(
+                (a) =>
+                  a.name.toLowerCase() === sg.area_name!.trim().toLowerCase()
+              )
+            : undefined;
+          const matchedQuarter =
+            sg.quarter_number && annualPlan
+              ? annualPlan.quarters.find(
+                  (q) => q.quarter_number === sg.quarter_number
+                )
+              : undefined;
+          await api.createGoal({
+            year,
+            title: sg.title,
+            area_id: matchedArea?.id ?? null,
+            quarter_id: matchedQuarter?.id ?? null,
+            expected_outcome: sg.expected_outcome ?? null,
+            is_domino: sg.is_domino ?? false,
+            target_value: sg.target_value ?? null,
+            unit: sg.unit ?? null,
+            status: sg.status ?? "active",
+          });
+        }
+      }
+
+      if (
+        draft.suggested_smart_actions &&
+        draft.suggested_smart_actions.length > 0 &&
+        annualPlan
+      ) {
+        const actionsByGoalId = new Map<string, SmartActionItem[]>();
+        for (const sa of draft.suggested_smart_actions) {
+          const targetGoal =
+            (sa.goal_id
+              ? annualPlan.goals.find((g) => g.id === sa.goal_id)
+              : undefined) ??
+            (sa.goal_title
+              ? annualPlan.goals.find(
+                  (g) =>
+                    g.title.toLowerCase() ===
+                    sa.goal_title!.trim().toLowerCase()
+                )
+              : undefined);
+          if (!targetGoal) continue;
+          const current =
+            actionsByGoalId.get(targetGoal.id) ?? [...targetGoal.smart_actions];
+          current.push({
+            id: `sa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            text: sa.text,
+            completed: false,
+            due_date: sa.due_date ?? null,
+            estimated_hours: sa.estimated_hours ?? null,
+            is_specific_measurable: sa.is_specific_measurable ?? true,
+            is_realistic: sa.is_realistic ?? true,
+          });
+          actionsByGoalId.set(targetGoal.id, current);
+        }
+        for (const [goalId, smart_actions] of actionsByGoalId.entries()) {
+          await api.updateGoal(goalId, { smart_actions });
+        }
+      }
+
+      invalidateGtd();
+      setDraft(null);
+      showToast("Bozza applicata ai campi con successo!", "success");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Errore nell'applicazione della bozza";
+      setErrorMessage(msg);
+      showToast("Errore nell'applicazione della bozza", "error");
+    } finally {
+      setIsApplyingDraft(false);
     }
   };
 
@@ -145,6 +317,96 @@ export function AiChatSidebar({ open, onClose }: AiChatSidebarProps) {
             </button>
           </div>
         </div>
+
+        {/* Coaching Mode Banner */}
+        {coachingContext && (
+          <div className="border-b border-indigo-100 bg-indigo-50/70 px-4 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Coach AI · {coachingContext.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearCoachingContext}
+                className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800"
+              >
+                Esci da Coach
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSend("Iniziamo questo passo")}
+                disabled={sendChat.isPending}
+                className="rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+              >
+                Iniziamo questo passo
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleGenerateDraft()}
+                disabled={generateDraft.isPending || messages.length === 0}
+                className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
+              >
+                <Wand2 className="h-3 w-3" />
+                {generateDraft.isPending ? "Generazione..." : "Genera bozza"}
+              </button>
+            </div>
+
+            {draft && (
+              <div className="rounded-lg border border-emerald-200 bg-white p-2.5 text-xs space-y-2">
+                <div className="font-semibold text-emerald-800">
+                  Bozza pronta per l&apos;applicazione
+                </div>
+                <p className="text-zinc-600">{draft.summary}</p>
+                <div className="flex flex-wrap gap-1 text-[10px] text-zinc-500">
+                  {draft.annual_plan_patch && (
+                    <span className="rounded bg-zinc-100 px-1.5 py-0.5">
+                      Piano annuale
+                    </span>
+                  )}
+                  {draft.quarter_patch && (
+                    <span className="rounded bg-zinc-100 px-1.5 py-0.5">
+                      Trimestre / Review
+                    </span>
+                  )}
+                  {draft.suggested_goals && draft.suggested_goals.length > 0 && (
+                    <span className="rounded bg-zinc-100 px-1.5 py-0.5">
+                      {draft.suggested_goals.length} obiettivi
+                    </span>
+                  )}
+                  {draft.suggested_smart_actions &&
+                    draft.suggested_smart_actions.length > 0 && (
+                      <span className="rounded bg-zinc-100 px-1.5 py-0.5">
+                        {draft.suggested_smart_actions.length} azioni SMART
+                      </span>
+                    )}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyDraft()}
+                    disabled={isApplyingDraft}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Check className="h-3 w-3" />
+                    {isApplyingDraft
+                      ? "Applicazione..."
+                      : "Applica bozza ai campi"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraft(null)}
+                    className="rounded-md px-2 py-1 text-[11px] text-zinc-500 hover:bg-zinc-100"
+                  >
+                    Scarta
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Messages */}
         <div className="flex-1 space-y-3 overflow-y-auto p-4">

@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   Calendar,
   CheckSquare,
   ChevronDown,
@@ -11,9 +13,9 @@ import {
   MessageSquareText,
   Repeat,
   Sparkles,
+  Star,
   Target,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   GOAL_STATUS_META,
@@ -21,9 +23,10 @@ import {
   resolveGoalWikilinkHref,
 } from "@/lib/goalUtils";
 import { useDeleteGoal, useUpdateGoal, useWikiTree } from "@/lib/hooks";
-import type { GoalOut, GoalStatus, SmartActionItem } from "@/lib/types";
+import type { GoalOut, GoalStatus } from "@/lib/types";
 import { MarkdownViewer } from "./markdown/MarkdownViewer";
 import { GoalProgressControl } from "./GoalProgressControl";
+import { SmartActionsEditor } from "./goals/SmartActionsEditor";
 import { useToast } from "./Providers";
 
 interface GoalCardProps {
@@ -33,6 +36,8 @@ interface GoalCardProps {
     goal: GoalOut,
     initialSection?: "overview" | "linked"
   ) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   compact?: boolean;
 }
 
@@ -40,10 +45,11 @@ export function GoalCard({
   goal,
   onEdit,
   onOpenDetail,
+  onMoveUp,
+  onMoveDown,
   compact = false,
 }: GoalCardProps) {
   const router = useRouter();
-  const [newActionText, setNewActionText] = useState("");
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const updateGoal = useUpdateGoal();
@@ -95,51 +101,21 @@ export function GoalCard({
     }
   };
 
-  const handleToggleSmartAction = async (actionId: string) => {
-    const updated: SmartActionItem[] = goal.smart_actions.map((a) =>
-      a.id === actionId ? { ...a, completed: !a.completed } : a
-    );
+  const handleToggleDomino = async (e: React.MouseEvent) => {
+    e.stopPropagation();
     try {
       await updateGoal.mutateAsync({
         id: goal.id,
-        data: { smart_actions: updated },
+        data: { is_domino: !goal.is_domino },
       });
+      showToast(
+        !goal.is_domino
+          ? "Impostato come Tessera del domino"
+          : "Tessera del domino rimossa",
+        "success"
+      );
     } catch {
-      showToast("Errore nell'aggiornamento azione SMART", "error");
-    }
-  };
-
-  const handleAddSmartAction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newActionText.trim()) return;
-    const updated: SmartActionItem[] = [
-      ...goal.smart_actions,
-      {
-        id: `sa-${Date.now()}`,
-        text: newActionText.trim(),
-        completed: false,
-      },
-    ];
-    try {
-      await updateGoal.mutateAsync({
-        id: goal.id,
-        data: { smart_actions: updated },
-      });
-      setNewActionText("");
-    } catch {
-      showToast("Errore nell'aggiunta azione SMART", "error");
-    }
-  };
-
-  const handleRemoveSmartAction = async (actionId: string) => {
-    const updated = goal.smart_actions.filter((a) => a.id !== actionId);
-    try {
-      await updateGoal.mutateAsync({
-        id: goal.id,
-        data: { smart_actions: updated },
-      });
-    } catch {
-      showToast("Errore nella rimozione azione SMART", "error");
+      showToast("Errore nell'aggiornamento Tessera del domino", "error");
     }
   };
 
@@ -186,6 +162,13 @@ export function GoalCard({
               )}
               {isHabit ? "Abitudine" : "Traguardo"}
             </span>
+
+            {goal.is_domino && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                <Star className="h-3 w-3 fill-amber-500 text-amber-600" />
+                Tessera del domino
+              </span>
+            )}
 
             {goal.quarter_number && (
               <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
@@ -294,6 +277,49 @@ export function GoalCard({
             className="flex shrink-0 items-center gap-1"
             onClick={(e) => e.stopPropagation()}
           >
+            {onMoveUp && (
+              <button
+                type="button"
+                onClick={onMoveUp}
+                aria-label="Sposta su"
+                title="Sposta su"
+                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {onMoveDown && (
+              <button
+                type="button"
+                onClick={onMoveDown}
+                aria-label="Sposta giù"
+                title="Sposta giù"
+                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleDomino}
+              aria-label={
+                goal.is_domino
+                  ? "Rimuovi Tessera del domino"
+                  : "Imposta come Tessera del domino"
+              }
+              title="Tessera del domino"
+              className={`rounded-md p-1.5 transition-colors ${
+                goal.is_domino
+                  ? "text-amber-500 hover:bg-amber-50"
+                  : "text-zinc-400 hover:bg-zinc-100 hover:text-amber-500"
+              }`}
+            >
+              <Star
+                className={`h-3.5 w-3.5 ${
+                  goal.is_domino ? "fill-amber-400" : ""
+                }`}
+              />
+            </button>
             {onEdit && (
               <button
                 type="button"
@@ -320,67 +346,12 @@ export function GoalCard({
       <GoalProgressControl goal={goal} className="mt-3" />
 
       {/* SMART Actions */}
-      <div
-        className="mt-3 space-y-1.5 border-t border-zinc-100 pt-3"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-          Azioni SMART ({goal.smart_actions.filter((a) => a.completed).length}/
-          {goal.smart_actions.length})
-        </div>
-
-        {goal.smart_actions.map((action) => (
-          <div
-            key={action.id}
-            className="group flex items-center justify-between gap-2 text-xs"
-          >
-            <label className="flex flex-1 cursor-pointer items-center gap-2 text-zinc-700">
-              <input
-                type="checkbox"
-                checked={action.completed}
-                onChange={() => void handleToggleSmartAction(action.id)}
-                className="h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900"
-              />
-              <span
-                className={
-                  action.completed ? "text-zinc-400 line-through" : ""
-                }
-              >
-                {action.text}
-              </span>
-            </label>
-            {!compact && (
-              <button
-                type="button"
-                onClick={() => void handleRemoveSmartAction(action.id)}
-                aria-label={`Rimuovi azione ${action.text}`}
-                className="hidden rounded p-0.5 text-zinc-400 hover:text-red-600 group-hover:inline-flex"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        ))}
-
-        {!compact && (
-          <form onSubmit={handleAddSmartAction} className="flex gap-1.5 pt-1">
-            <input
-              type="text"
-              value={newActionText}
-              onChange={(e) => setNewActionText(e.target.value)}
-              placeholder="+ Aggiungi azione SMART..."
-              className="flex-1 rounded-md border border-zinc-200 px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-            />
-            {newActionText.trim() && (
-              <button
-                type="submit"
-                className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800"
-              >
-                Aggiungi
-              </button>
-            )}
-          </form>
-        )}
+      <div className="mt-3 border-t border-zinc-100 pt-3">
+        <SmartActionsEditor
+          goalId={goal.id}
+          actions={goal.smart_actions}
+          compact={compact}
+        />
       </div>
 
       {/* Linked Counts */}
