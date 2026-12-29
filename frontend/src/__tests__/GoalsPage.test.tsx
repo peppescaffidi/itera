@@ -51,10 +51,15 @@ vi.mock("@/lib/api", async () => {
       getAnnualPlan: vi.fn(),
       updateAnnualPlan: vi.fn(),
       updateQuarter: vi.fn(),
+      updateQuarterlyReview: vi.fn(),
+      getAnnualPlanOnePager: vi.fn(),
       createGoal: vi.fn(),
       updateGoal: vi.fn(),
       deleteGoal: vi.fn(),
+      reorderGoals: vi.fn(),
+      linkSmartActionToTask: vi.fn(),
       getGoalDetail: vi.fn(),
+      getHabits: vi.fn().mockResolvedValue([]),
       wiki: {
         ...actual.api.wiki,
         getTree: vi.fn(),
@@ -314,7 +319,13 @@ describe("GoalsPage", () => {
 
     await waitFor(() => {
       expect(api.updateGoal).toHaveBeenCalledWith("g-1", {
-        smart_actions: [{ id: "sa-1", text: "Completare M1.2", completed: true }],
+        smart_actions: [
+          expect.objectContaining({
+            id: "sa-1",
+            text: "Completare M1.2",
+            completed: true,
+          }),
+        ],
       });
     });
   });
@@ -502,5 +513,229 @@ describe("GoalsPage", () => {
     expect(
       await screen.findByRole("dialog", { name: "Lanciare Personal GTD v1" })
     ).toBeInTheDocument();
+  });
+
+  it("navigates all 5 tabs and saves Retrospective & Direction sections", async () => {
+    vi.mocked(api.updateAnnualPlan).mockResolvedValue({
+      id: "ap-2026",
+      year: 2026,
+      vision_3_5y: null,
+      retrospective: {
+        work: "",
+        relationships_personal: "",
+        health: "",
+        finances: "",
+        other: "",
+      },
+      money_no_object: null,
+      principles: null,
+      mission: null,
+      year_title: "Anno della Costruzione",
+      quarters: [],
+      goals: [],
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    vi.mocked(api.getAnnualPlanOnePager).mockResolvedValue({
+      year: 2026,
+      year_title: "Anno della Costruzione",
+      mission: "Costruire con costanza",
+      vision_3_5y: null,
+      money_no_object: null,
+      quarters: [],
+      active_quarter_number: 1,
+      domino_goal: null,
+      goals: mockGoals,
+      someday_goals: [],
+      active_quarter_actions: [],
+      top_lessons: ["Meno ma meglio"],
+      obstacles: [],
+      anti_failure_rule: null,
+      principles_list: ["Focus"],
+      non_negotiables: [],
+      guidelines: {},
+      if_plan_fails: {},
+      readiness_checklist: [
+        { key: "mission", label: "Mission definita", done: true },
+      ],
+      learnn_ai_prompt: "Analizza il mio piano 2026",
+      markdown: "# Piano 2026",
+    });
+
+    renderWithQuery(<GoalsPage />);
+    await screen.findByText("Lanciare Personal GTD v1");
+
+    // Tab 1: Retrospettiva & Ostacoli
+    fireEvent.click(
+      screen.getByRole("button", { name: /1\. retrospettiva/i })
+    );
+    expect(await screen.findByText("I 3 desideri (12 mesi)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /aggiungi desiderio/i }));
+    const wishInput = screen.getByPlaceholderText(
+      /cosa desideri realizzare nei prossimi 12 mesi/i
+    );
+    fireEvent.change(wishInput, { target: { value: "Lanciare v1" } });
+    fireEvent.click(screen.getByRole("button", { name: /salva sezione/i }));
+
+    await waitFor(() => {
+      expect(api.updateAnnualPlan).toHaveBeenCalledWith(
+        2026,
+        expect.objectContaining({
+          wishes: [
+            expect.objectContaining({ text: "Lanciare v1", motivation: 8 }),
+          ],
+        })
+      );
+    });
+
+    // Tab 2: Direzione
+    fireEvent.click(screen.getByRole("button", { name: /2\. direzione/i }));
+    expect(
+      await screen.findByText("Regole non negoziabili (3–5)")
+    ).toBeInTheDocument();
+
+    // Tab 4: Review Trimestrale
+    fireEvent.click(
+      screen.getByRole("button", { name: /4\. review trimestrale/i })
+    );
+    expect(
+      await screen.findByText(/review trimestrale \(90 min\)/i)
+    ).toBeInTheDocument();
+
+    // Tab 5: Anno su una pagina
+    fireEvent.click(
+      screen.getByRole("button", { name: /5\. anno su una pagina/i })
+    );
+    expect(
+      await screen.findByText("Il mio anno 2026 su una pagina")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Costruire con costanza")).toBeInTheDocument();
+    expect(screen.getByText("Mission definita")).toBeInTheDocument();
+  });
+
+  it("supports 1-click Task link from SMART action, Domino toggle, reorder, and Someday shelf", async () => {
+    vi.mocked(api.linkSmartActionToTask).mockResolvedValueOnce({
+      goal: {
+        ...mockGoals[0],
+        linked_projects: [],
+        linked_tasks: [],
+        linked_habits: [],
+        linked_leisure_items: [],
+      },
+      task: {
+        id: "t-new",
+        title: "Completare M1.2",
+        description: null,
+        status: "active",
+        priority: 4,
+        due_date: null,
+        due_time: null,
+        estimated_minutes: null,
+        area_id: null,
+        project_id: null,
+        goal_id: "g-1",
+        area_name: null,
+        project_name: null,
+        postpone_count: 0,
+        completed_at: null,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    });
+    vi.mocked(api.updateGoal).mockResolvedValue({
+      ...mockGoals[0],
+      is_domino: true,
+    });
+    vi.mocked(api.reorderGoals).mockResolvedValue(mockGoals);
+
+    const somedayGoal: GoalOut = {
+      ...mockGoals[1],
+      id: "g-someday",
+      title: "Imparare giapponese",
+      status: "someday",
+    };
+
+    vi.mocked(api.getAnnualPlan).mockResolvedValue({
+      id: "ap-2026",
+      year: 2026,
+      vision_3_5y: null,
+      retrospective: {
+        work: "",
+        relationships_personal: "",
+        health: "",
+        finances: "",
+        other: "",
+      },
+      money_no_object: null,
+      principles: null,
+      mission: null,
+      year_title: "Anno della Costruzione",
+      quarters: [
+        {
+          id: "q-1",
+          annual_plan_id: "ap-2026",
+          quarter_number: 1,
+          theme: "Fondamenta",
+          notes: null,
+        },
+      ],
+      goals: [...mockGoals, somedayGoal],
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    renderWithQuery(<GoalsPage />);
+    await screen.findByText("Lanciare Personal GTD v1");
+
+    // 1-click Crea Task
+    const createTaskBtn = screen.getByRole("button", { name: /crea task/i });
+    fireEvent.click(createTaskBtn);
+    await waitFor(() => {
+      expect(api.linkSmartActionToTask).toHaveBeenCalledWith(
+        "g-1",
+        "sa-1",
+        undefined
+      );
+    });
+
+    // Domino toggle
+    const dominoButtons = screen.getAllByRole("button", {
+      name: /imposta come tessera del domino/i,
+    });
+    fireEvent.click(dominoButtons[0]);
+    await waitFor(() => {
+      expect(api.updateGoal).toHaveBeenCalledWith("g-1", { is_domino: true });
+    });
+
+    // Reorder down
+    const moveDownBtns = screen.getAllByRole("button", { name: /sposta giù/i });
+    fireEvent.click(moveDownBtns[0]);
+    await waitFor(() => {
+      expect(api.reorderGoals).toHaveBeenCalledWith([
+        "g-2",
+        "g-1",
+        "g-3",
+        "g-4",
+        "g-5",
+        "g-someday",
+      ]);
+    });
+
+    // Someday shelf
+    const somedayToggle = screen.getByRole("button", {
+      name: /un giorno forse \(1 obiettivi in parcheggio\)/i,
+    });
+    fireEvent.click(somedayToggle);
+    expect(await screen.findByText("Imparare giapponese")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /promuovi ad attivo/i })
+    );
+    await waitFor(() => {
+      expect(api.updateGoal).toHaveBeenCalledWith("g-someday", {
+        status: "active",
+      });
+    });
   });
 });

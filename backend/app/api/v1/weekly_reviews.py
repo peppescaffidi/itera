@@ -23,6 +23,7 @@ from app.schemas.weekly_review import (
     WeeklyReviewSnapshotOut,
     WeeklyReviewUpdate,
 )
+from app.services.annual_plans import build_active_quarter_focus
 from app.services.goals import build_goals_out
 from app.services.habits import build_weekly_habit_summary
 
@@ -217,6 +218,7 @@ def get_weekly_review_snapshot(
         review.week_start_date,
         reference_date=today,
     )
+    active_quarter_focus = build_active_quarter_focus(db, review.week_start_date)
 
     return WeeklyReviewSnapshotOut(
         review_id=review.id,
@@ -236,6 +238,7 @@ def get_weekly_review_snapshot(
         previous_week_start_date=prev_review.week_start_date if prev_review is not None else None,
         is_past_week=review.week_start_date < _monday_of_week(today),
         habit_summary=habit_summary,
+        active_quarter_focus=active_quarter_focus,
     )
 
 

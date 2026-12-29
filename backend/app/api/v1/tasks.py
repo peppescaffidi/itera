@@ -36,6 +36,10 @@ from app.services.activity_logger import (
     log_task_updated,
     schedule_daily_note_sync,
 )
+from app.services.goal_sync import (
+    clear_smart_action_links_for_task,
+    sync_goal_smart_actions_for_task,
+)
 from app.services.habits import remove_habit_logs_on_task_reopen, sync_habit_logs_on_task_done
 from app.services.quick_parser import AreaRef, PlaceRef, ProjectRef, QuickAddParser
 from app.services.recurrence import (
@@ -604,9 +608,11 @@ def update_task(
         if payload.status == TaskStatus.DONE.value and prev_status != TaskStatus.DONE.value:
             task.completed_at = datetime.now(UTC)
             sync_habit_logs_on_task_done(db, task, reference_date=_today_local())
+            sync_goal_smart_actions_for_task(db, task)
         elif payload.status != TaskStatus.DONE.value and prev_status == TaskStatus.DONE.value:
             task.completed_at = None
             remove_habit_logs_on_task_reopen(db, task)
+            sync_goal_smart_actions_for_task(db, task)
 
     if task.status == TaskStatus.DONE.value and old_status != TaskStatus.DONE.value:
         log_task_completed(db, task, source="web")
@@ -665,6 +671,7 @@ def delete_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     log_task_deleted(db, task, source="web")
+    clear_smart_action_links_for_task(db, task.id, user_id=task.user_id)
     db.delete(task)
     db.commit()
     schedule_daily_note_sync(background_tasks)

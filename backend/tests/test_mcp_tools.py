@@ -89,12 +89,16 @@ def test_mcp_initialize_list_tools_and_prompts(client):
         "delete_task",
         # Annual Plans & Goals
         "get_annual_plan",
+        "get_annual_plan_one_pager",
         "update_annual_plan",
         "update_quarter",
+        "update_quarterly_review",
         "list_goals",
         "get_goal",
         "create_goal",
         "update_goal",
+        "reorder_goals",
+        "link_smart_action_to_task",
         "delete_goal",
         # Calendar
         "get_calendar_schedule",

@@ -41,6 +41,10 @@ from app.services.activity_logger import (
     log_task_updated,
     sync_today_daily_note_safe,
 )
+from app.services.goal_sync import (
+    clear_smart_action_links_for_task,
+    sync_goal_smart_actions_for_task,
+)
 from app.services.habits import remove_habit_logs_on_task_reopen
 from app.services.recurrence import compute_first_occurrence, normalize_recurrence_rule
 from app.services.task_completion import load_task_out, mark_task_done, to_task_out
@@ -671,6 +675,7 @@ def update_task(
                 task.status = status
                 task.completed_at = None
                 remove_habit_logs_on_task_reopen(db, task)
+                sync_goal_smart_actions_for_task(db, task)
             else:
                 task.status = status
 
@@ -753,6 +758,7 @@ def delete_task(task_id: str, confirm: bool = False) -> dict[str, Any]:
         if task is None:
             raise ToolError(f"Task not found: {task_id}")
         title = task.title
+        clear_smart_action_links_for_task(db, task.id, user_id=task.user_id)
         db.delete(task)
         db.commit()
     sync_today_daily_note_safe()

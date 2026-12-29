@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +51,9 @@ class Goal(TenantScopedMixin, Base):
     outcome_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     goal_type: Mapped[str] = mapped_column(String(20), nullable=False, default="milestone")
     priority_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_domino: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     target_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     current_value: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     unit: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -67,5 +70,9 @@ class Goal(TenantScopedMixin, Base):
     )
 
     annual_plan: Mapped[AnnualPlan] = relationship("AnnualPlan", back_populates="goals")
-    quarter: Mapped[Quarter | None] = relationship("Quarter", back_populates="goals")
+    quarter: Mapped[Quarter | None] = relationship(
+        "Quarter",
+        back_populates="goals",
+        foreign_keys=[quarter_id],
+    )
     area: Mapped[Area | None] = relationship("Area")

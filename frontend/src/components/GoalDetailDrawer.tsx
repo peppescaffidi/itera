@@ -35,12 +35,12 @@ import {
 import type {
   GoalOut,
   GoalStatus,
-  SmartActionItem,
   TaskOut,
 } from "@/lib/types";
 import { CompactMarkdownEditor } from "./markdown/CompactMarkdownEditor";
 import { MarkdownViewer } from "./markdown/MarkdownViewer";
 import { GoalProgressControl } from "./GoalProgressControl";
+import { SmartActionsEditor } from "./goals/SmartActionsEditor";
 import { useToast } from "./Providers";
 import { TaskDetailDrawer } from "./TaskDetailDrawer";
 import { LinkedWikiNotesSection } from "./wiki/LinkedWikiNotesSection";
@@ -74,7 +74,6 @@ export function GoalDetailDrawer({
     null
   );
   const [draftMarkdown, setDraftMarkdown] = useState("");
-  const [newActionText, setNewActionText] = useState("");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskOut | null>(null);
@@ -153,52 +152,6 @@ export function GoalDetailDrawer({
       onClose();
     } catch {
       showToast("Errore durante l'eliminazione", "error");
-    }
-  };
-
-  const handleToggleSmartAction = async (actionId: string) => {
-    if (!detail) return;
-    const updated: SmartActionItem[] = detail.smart_actions.map((a) =>
-      a.id === actionId ? { ...a, completed: !a.completed } : a
-    );
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-    } catch {
-      showToast("Errore nell'aggiornamento azione SMART", "error");
-    }
-  };
-
-  const handleAddSmartAction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!detail || !newActionText.trim()) return;
-    const updated: SmartActionItem[] = [
-      ...detail.smart_actions,
-      { id: `sa-${Date.now()}`, text: newActionText.trim(), completed: false },
-    ];
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-      setNewActionText("");
-    } catch {
-      showToast("Errore nell'aggiunta azione SMART", "error");
-    }
-  };
-
-  const handleRemoveSmartAction = async (actionId: string) => {
-    if (!detail) return;
-    const updated = detail.smart_actions.filter((a) => a.id !== actionId);
-    try {
-      await updateGoal.mutateAsync({
-        id: detail.id,
-        data: { smart_actions: updated },
-      });
-    } catch {
-      showToast("Errore nella rimozione azione SMART", "error");
     }
   };
 
@@ -567,68 +520,11 @@ export function GoalDetailDrawer({
                 </section>
 
                 {/* Azioni SMART */}
-                <section className="space-y-2 border-t border-zinc-100 pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    Azioni SMART (
-                    {detail.smart_actions.filter((a) => a.completed).length}/
-                    {detail.smart_actions.length})
-                  </h3>
-                  <div className="space-y-1.5">
-                    {detail.smart_actions.map((action) => (
-                      <div
-                        key={action.id}
-                        className="group flex items-center justify-between gap-2 text-sm"
-                      >
-                        <label className="flex flex-1 cursor-pointer items-center gap-2 text-zinc-700">
-                          <input
-                            type="checkbox"
-                            checked={action.completed}
-                            onChange={() =>
-                              void handleToggleSmartAction(action.id)
-                            }
-                            className="h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900"
-                          />
-                          <span
-                            className={
-                              action.completed
-                                ? "text-zinc-400 line-through"
-                                : ""
-                            }
-                          >
-                            {action.text}
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveSmartAction(action.id)}
-                          aria-label={`Rimuovi azione ${action.text}`}
-                          className="hidden rounded p-0.5 text-zinc-400 hover:text-red-600 group-hover:inline-flex"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <form
-                    onSubmit={handleAddSmartAction}
-                    className="flex gap-1.5 pt-1"
-                  >
-                    <input
-                      type="text"
-                      value={newActionText}
-                      onChange={(e) => setNewActionText(e.target.value)}
-                      placeholder="+ Aggiungi azione SMART..."
-                      className="flex-1 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-                    />
-                    {newActionText.trim() && (
-                      <button
-                        type="submit"
-                        className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
-                      >
-                        Aggiungi
-                      </button>
-                    )}
-                  </form>
+                <section className="border-t border-zinc-100 pt-4">
+                  <SmartActionsEditor
+                    goalId={detail.id}
+                    actions={detail.smart_actions}
+                  />
                 </section>
 
                 {/* Entità collegate */}

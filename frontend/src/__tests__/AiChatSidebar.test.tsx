@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AiChatSidebar } from "@/components/AiChatSidebar";
+import { Providers, useAiChat } from "@/components/Providers";
 import { api } from "@/lib/api";
 
 vi.mock("@/lib/api", async () => {
@@ -15,6 +16,23 @@ vi.mock("@/lib/api", async () => {
       getAIChatHistory: vi.fn(),
       sendAIChatMessage: vi.fn(),
       clearAIChatHistory: vi.fn(),
+      generateGoalCoachDraft: vi.fn(),
+      updateAnnualPlan: vi.fn(),
+      getAreas: vi.fn().mockResolvedValue([]),
+      getAnnualPlan: vi.fn().mockResolvedValue({
+        id: "ap-2026",
+        year: 2026,
+        vision_3_5y: null,
+        retrospective: {},
+        money_no_object: null,
+        principles: null,
+        mission: null,
+        year_title: null,
+        quarters: [],
+        goals: [],
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }),
     },
   };
 });
@@ -142,6 +160,85 @@ describe("AiChatSidebar", () => {
         "Cosa posso fare stasera? Consigliami qualcosa per rilassarmi",
         "default"
       );
+    });
+  });
+
+  it("supports coaching mode with isolated session_id, draft generation, and apply to fields", async () => {
+    vi.mocked(api.generateGoalCoachDraft).mockResolvedValueOnce({
+      coaching_mode: "step3_direction",
+      summary: "Ho sintetizzato la tua mission 2026.",
+      annual_plan_patch: {
+        year_title: "Anno della Chiarezza",
+        mission: "Costruire prodotti semplici e utili.",
+      },
+    });
+    vi.mocked(api.updateAnnualPlan).mockResolvedValueOnce({
+      id: "ap-2026",
+      year: 2026,
+      vision_3_5y: null,
+      retrospective: {},
+      money_no_object: null,
+      principles: null,
+      mission: "Costruire prodotti semplici e utili.",
+      year_title: "Anno della Chiarezza",
+      quarters: [],
+      goals: [],
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    function CoachingHarness() {
+      const { isOpen, closeChat, openCoachingChat } = useAiChat();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              openCoachingChat({
+                mode: "step3_direction",
+                year: 2026,
+                title: "Passo 3: Direzione",
+              })
+            }
+          >
+            Apri Coach
+          </button>
+          <AiChatSidebar open={isOpen} onClose={closeChat} />
+        </>
+      );
+    }
+
+    render(
+      <Providers>
+        <CoachingHarness />
+      </Providers>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Apri Coach" }));
+
+    expect(
+      await screen.findByText(/coach ai · passo 3: direzione/i)
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Ciao! Come posso aiutarti oggi?")
+    ).toBeInTheDocument();
+
+    const draftBtn = screen.getByRole("button", { name: /genera bozza/i });
+    fireEvent.click(draftBtn);
+
+    expect(
+      await screen.findByText("Ho sintetizzato la tua mission 2026.")
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /applica bozza ai campi/i })
+    );
+
+    await waitFor(() => {
+      expect(api.updateAnnualPlan).toHaveBeenCalledWith(2026, {
+        year_title: "Anno della Chiarezza",
+        mission: "Costruire prodotti semplici e utili.",
+      });
     });
   });
 });

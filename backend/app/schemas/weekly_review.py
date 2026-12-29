@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.goal import GoalOut
+from app.schemas.annual_plan import AntiFailureRule, MicroGoalItem
+from app.schemas.goal import GoalOut, SmartActionItem
 from app.schemas.task import TaskOut
 
 
@@ -93,6 +94,32 @@ class WeeklyReviewHabitSummaryOut(BaseModel):
     items: list[WeeklyReviewHabitItemOut] = Field(default_factory=list)
 
 
+class ActiveQuarterSmartActionOut(BaseModel):
+    goal_id: uuid.UUID
+    goal_title: str
+    is_domino: bool = False
+    action: SmartActionItem
+    is_stale: bool = False
+
+
+class ActiveQuarterFocusOut(BaseModel):
+    year: int
+    quarter_number: int
+    quarter_id: uuid.UUID
+    theme: str | None = None
+    notes: str | None = None
+    review_date: date | None = None
+    domino_goal: GoalOut | None = None
+    primary_goal: GoalOut | None = None
+    micro_goals: list[MicroGoalItem] = Field(default_factory=list)
+    smart_actions: list[ActiveQuarterSmartActionOut] = Field(default_factory=list)
+    stale_actions_count: int = 0
+    total_smart_hours: float = 0.0
+    weekly_hours_needed: float = 0.0
+    weekly_hours_budget: float | None = None
+    anti_failure_rule: AntiFailureRule | None = None
+
+
 class WeeklyReviewSnapshotOut(BaseModel):
     review_id: uuid.UUID
     week_start_date: date
@@ -111,3 +138,4 @@ class WeeklyReviewSnapshotOut(BaseModel):
     previous_week_start_date: date | None = None
     is_past_week: bool = False
     habit_summary: WeeklyReviewHabitSummaryOut | None = None
+    active_quarter_focus: ActiveQuarterFocusOut | None = None
