@@ -298,28 +298,6 @@ export function OnePagerTab({ year }: { year: number }) {
           ))}
         </div>
       </section>
-
-      {/* 8. Learnn AI Prompt Box */}
-      <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-2 print:hidden">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-indigo-950">
-            Prompt Learnn AI
-          </h3>
-          <button
-            type="button"
-            onClick={() =>
-              void handleCopy(onePager.learnn_ai_prompt, "Prompt Learnn AI")
-            }
-            className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
-          >
-            <Copy className="h-3 w-3" />
-            Copia prompt
-          </button>
-        </div>
-        <pre className="whitespace-pre-wrap rounded-lg border border-indigo-100 bg-white p-3 text-xs text-zinc-700">
-          {onePager.learnn_ai_prompt}
-        </pre>
-      </section>
     </div>
   );
 }

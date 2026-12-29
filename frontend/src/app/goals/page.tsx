@@ -523,7 +523,7 @@ export default function GoalsPage() {
   }[] = [
     {
       id: "retrospective",
-      label: "1. Retrospettiva & Ostacoli",
+      label: "1. Retrospettiva",
       icon: <History className="h-3.5 w-3.5" />,
     },
     {

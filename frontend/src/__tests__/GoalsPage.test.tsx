@@ -567,7 +567,7 @@ describe("GoalsPage", () => {
 
     // Tab 1: Retrospettiva & Ostacoli
     fireEvent.click(
-      screen.getByRole("button", { name: /1\. retrospettiva & ostacoli/i })
+      screen.getByRole("button", { name: /1\. retrospettiva/i })
     );
     expect(await screen.findByText("I 3 desideri (12 mesi)")).toBeInTheDocument();
 
@@ -607,7 +607,6 @@ describe("GoalsPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /5\. anno su una pagina/i })
     );
-    expect(await screen.findByText("Prompt Learnn AI")).toBeInTheDocument();
     expect(screen.getByText("Analizza il mio piano 2026")).toBeInTheDocument();
   });
 
