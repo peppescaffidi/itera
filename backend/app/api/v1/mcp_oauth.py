@@ -17,7 +17,6 @@ from app.schemas.mcp import OAuthRegisterRequest, OAuthRegisterResponse
 from app.services.mcp_auth import (
     McpAuthError,
     exchange_authorization_code,
-    get_mcp_settings,
     normalize_oauth_scope,
     refresh_oauth_tokens,
     register_oauth_client,
@@ -91,12 +90,8 @@ def oauth_dynamic_client_register(
     payload: OAuthRegisterRequest, db: Session = Depends(get_db)
 ) -> OAuthRegisterResponse:
     """RFC 7591 Dynamic Client Registration for MCP clients."""
-    cfg = get_mcp_settings(db)
-    if not cfg["enabled"]:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="MCP server is currently disabled",
-        )
+    # Public unauthenticated endpoint: per-user MCP enabled checks happen after login
+    # in /api/v1/mcp/oauth/consent-info, /approve, token exchange, and /mcp.
     try:
         client, plain_secret = register_oauth_client(
             db,
@@ -161,10 +156,6 @@ def oauth_authorize(
         return _error_redirect(
             "invalid_request", "PKCE with code_challenge_method=S256 is required"
         )
-
-    cfg = get_mcp_settings(db)
-    if not cfg["enabled"]:
-        return _error_redirect("access_denied", "Itera MCP server is currently disabled")
 
     normalized_scope = normalize_oauth_scope(scope)
     consent_token = sign_consent_payload(

@@ -275,3 +275,117 @@ def test_mcp_security_hardening_cors_pkce_spoofed_host_and_unapproved_clients(cl
     )
     assert non_ascii.status_code == 400
     assert non_ascii.json()["error"] == "invalid_grant"
+
+
+def test_oauth_flow_with_unauthenticated_db_sessions(monkeypatch, tmp_path):
+    """Ensure public /oauth/* endpoints work when get_db has no pre-bound user_id."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    import app.main as app_main
+    from app.core.config import settings
+    from app.core.database import Base
+    from app.main import app
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(bind=engine)
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    monkeypatch.setattr("app.core.database.SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(app_main, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr("app.core.extensions._auth_provider", None)
+    monkeypatch.setattr("app.core.extensions._startup_validator", None)
+    monkeypatch.setattr(settings, "wiki_storage_backend", "local")
+    monkeypatch.setattr(settings, "wiki_local_dir", str(tmp_path / "wiki"))
+
+    app.dependency_overrides.clear()
+    try:
+        with TestClient(app) as raw_client:
+            reg = raw_client.post(
+                "/oauth/register",
+                json={
+                    "client_name": "Google Antigravity",
+                    "redirect_uris": ["https://antigravity.google/oauth-callback"],
+                },
+            )
+            assert reg.status_code == 201
+            client_id = reg.json()["client_id"]
+            redirect_uri = "https://antigravity.google/oauth-callback"
+
+            verifier, challenge = _pkce_pair("fresh-session-verifier-0123456789abcdefghijklmno")
+            auth_res = raw_client.get(
+                "/oauth/authorize",
+                params={
+                    "response_type": "code",
+                    "client_id": client_id,
+                    "redirect_uri": redirect_uri,
+                    "state": "s-1",
+                    "scope": "read write",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                },
+                follow_redirects=False,
+            )
+            assert auth_res.status_code == 302
+            consent_token = parse_qs(urlparse(auth_res.headers["location"]).query)[
+                "consent_token"
+            ][0]
+
+            info_res = raw_client.get(
+                "/api/v1/mcp/oauth/consent-info", params={"consent_token": consent_token}
+            )
+            assert info_res.status_code == 200
+            assert info_res.json()["mcp_enabled"] is True
+
+            approve_res = raw_client.post(
+                "/api/v1/mcp/oauth/approve", json={"consent_token": consent_token}
+            )
+            assert approve_res.status_code == 200
+            code = parse_qs(urlparse(approve_res.json()["redirect_url"]).query)["code"][0]
+
+            tok_res = raw_client.post(
+                "/oauth/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "client_id": client_id,
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": verifier,
+                },
+            )
+            assert tok_res.status_code == 200
+            access_token = tok_res.json()["access_token"]
+            refresh_token = tok_res.json()["refresh_token"]
+
+            ref_res = raw_client.post(
+                "/oauth/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": client_id,
+                    "refresh_token": refresh_token,
+                },
+            )
+            assert ref_res.status_code == 200
+            new_access = ref_res.json()["access_token"]
+            new_refresh = ref_res.json()["refresh_token"]
+            assert new_access != access_token
+
+            rev_res = raw_client.post("/oauth/revoke", data={"token": new_refresh})
+            assert rev_res.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
