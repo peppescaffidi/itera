@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/peppescaffidi/itera/compare/v1.5.0...v1.5.1) (2026-12-31)
+
+
+### Refactoring
+
+* **mcp_oauth:** remove MCP settings checks from dynamic client registration and authorization ([4b44aef](https://github.com/peppescaffidi/itera/commit/4b44aefc40b1cf0eede17a335059b18760b2e726))
+
 ## [1.5.0](https://github.com/peppescaffidi/itera/compare/v1.4.0...v1.5.0) (2026-12-29)
 
 
